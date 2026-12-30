@@ -331,7 +331,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val doc = com.bitcoinwallet.app.util.BackupCodec.decode(staged, password)
                 if (replaceAll) {
                     repo.wallets.value.map { it.id }.forEach { id ->
-                        walletSecrets.remove(id)
+                        synchronized(this@MainViewModel) {
+                            walletSecrets.remove(id)
+                        }
                         repo.delete(id)
                     }
                     _unlockedWallets.value = emptySet()
@@ -1183,6 +1185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Locks every unlocked wallet (used when the app itself locks). */
+    @Synchronized
     fun lockAllWallets() {
         walletSecrets.clear()
         _unlockedWallets.value = emptySet()
@@ -1236,6 +1239,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun isUnlocked(walletId: String): Boolean = _unlockedWallets.value.contains(walletId)
 
     /** Wallet with plaintext secrets restored (from the in-memory session cache). */
+    @Synchronized
     fun materialize(w: WalletData): WalletData {
         if (!w.encrypted) return w
         val sec = walletSecrets[w.id] ?: return w
@@ -1252,6 +1256,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Decrypts an encrypted wallet's secrets with its password (session unlock). */
+    @Synchronized
     fun unlockWallet(id: String, password: String): String? {
         val w = repo.byId(id) ?: return "Wallet not found"
         if (!w.encrypted) return null
@@ -1343,6 +1348,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    @Synchronized
     fun lockWallet(id: String) {
         walletSecrets.remove(id)
         _unlockedWallets.update { it - id }
@@ -1362,6 +1368,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** True when this device can sign for the wallet in the current session. */
+    @Synchronized
     fun canSignNow(wallet: WalletData): Boolean {
         if (wallet.encrypted) {
             if (!_unlockedWallets.value.contains(wallet.id)) return false
@@ -1551,6 +1558,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Sets, changes or removes the wallet password; optionally encrypts the file. */
+    @Synchronized
     fun setWalletPassword(
         id: String,
         currentPassword: String?,
