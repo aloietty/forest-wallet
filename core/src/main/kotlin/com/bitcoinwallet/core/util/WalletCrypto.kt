@@ -141,7 +141,7 @@ object WalletCrypto {
         }
 
         fun encrypt(plain: String): String {
-            if (plain.isEmpty()) {
+            if (passwordChars.isEmpty()) {
                 return PLAIN_PREFIX + Base64.getEncoder()
                     .encodeToString(plain.toByteArray(Charsets.UTF_8))
             }
