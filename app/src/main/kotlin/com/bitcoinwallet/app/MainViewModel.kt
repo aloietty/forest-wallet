@@ -1274,17 +1274,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // has completed. A failed migration must not leave a legacy wallet
             // unlocked while its vulnerable v1 ciphertext remains persisted.
             val sec = WalletSecrets(
-                mnemonic = w.encMnemonic?.let { WalletCrypto.decrypt(it, password, salt) },
-                passphrase = w.encPassphrase?.let { WalletCrypto.decrypt(it, password, salt) },
-                accountXprv = w.encAccountXprv?.let { WalletCrypto.decrypt(it, password, salt) },
-                taprootTreePrivate = w.encTaprootTreePrivate?.let { WalletCrypto.decrypt(it, password, salt) },
-                internalKeyPrivHex = w.encInternalKeyPriv?.let { WalletCrypto.decrypt(it, password, salt) },
+                // Prefer ciphertext, but preserve any plaintext-only legacy field
+                // so migration can encrypt it instead of silently discarding it.
+                mnemonic = w.encMnemonic?.let { WalletCrypto.decrypt(it, password, salt) } ?: w.mnemonic,
+                passphrase = w.encPassphrase?.let { WalletCrypto.decrypt(it, password, salt) } ?: w.passphrase,
+                accountXprv = w.encAccountXprv?.let { WalletCrypto.decrypt(it, password, salt) } ?: w.accountXprv,
+                taprootTreePrivate = w.encTaprootTreePrivate?.let {
+                    WalletCrypto.decrypt(it, password, salt)
+                } ?: w.taprootTreePrivate,
+                internalKeyPrivHex = w.encInternalKeyPriv?.let {
+                    WalletCrypto.decrypt(it, password, salt)
+                } ?: w.internalKeyPrivHex,
                 cosignerXprvs = w.cosigners
-                    .mapIndexedNotNull { i, c -> c.encXprv?.let { i to WalletCrypto.decrypt(it, password, salt) } }
+                    .mapIndexedNotNull { i, c ->
+                        (c.encXprv?.let { WalletCrypto.decrypt(it, password, salt) } ?: c.xprv)
+                            ?.let { i to it }
+                    }
                     .toMap(),
             )
 
-            if (WalletCrypto.needsUpgrade(
+            val hasPlaintextSecrets = w.mnemonic != null || w.passphrase != null ||
+                w.accountXprv != null || w.taprootTreePrivate != null ||
+                w.internalKeyPrivHex != null || w.cosigners.any { it.xprv != null }
+
+            if (hasPlaintextSecrets || WalletCrypto.needsUpgrade(
                     w.passwordHash, w.encMnemonic, w.encPassphrase, w.encAccountXprv,
                     w.encTaprootTreePrivate, w.encInternalKeyPriv,
                     *w.cosigners.map { it.encXprv }.toTypedArray(),
