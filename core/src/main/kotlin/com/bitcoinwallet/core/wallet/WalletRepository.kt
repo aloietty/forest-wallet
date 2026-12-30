@@ -57,12 +57,18 @@ class WalletRepository(private val storageDir: File) {
     fun byId(id: String): WalletData? = _wallets.value.firstOrNull { it.id == id }
 
     private fun persist(list: List<WalletData>) {
-        _wallets.value = list
+        // Persist before publishing the new in-memory state. If writing fails
+        // (for example, storage is full during a security migration), callers
+        // must not observe an update that was never committed to disk.
+        val serialized = json.encodeToString(ListSerializer(WalletData.serializer()), list)
         val tmp = File(storageDir, file.name + ".tmp")
-        tmp.writeText(json.encodeToString(ListSerializer(WalletData.serializer()), list))
+        tmp.writeText(serialized)
         if (!tmp.renameTo(file)) {
-            file.writeText(json.encodeToString(ListSerializer(WalletData.serializer()), list))
+            // Keep the existing fallback for filesystems where rename-overwrite
+            // is unavailable. Only publish the new state after this succeeds.
+            file.writeText(serialized)
             tmp.delete()
         }
+        _wallets.value = list
     }
 }
