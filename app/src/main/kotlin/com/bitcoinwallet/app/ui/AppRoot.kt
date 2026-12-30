@@ -58,7 +58,7 @@ fun AppRoot(vm: MainViewModel = viewModel()) {
 
     // Lock the app (and all unlocked wallets) when it goes to the background.
     val lifecycleOwner = LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, appLock.lockOnBackground) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && appLock.lockOnBackground) {
                 vm.lockAppIfEnabled()
