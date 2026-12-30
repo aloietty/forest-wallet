@@ -64,10 +64,10 @@ class WalletRepository(private val storageDir: File) {
         val tmp = File(storageDir, file.name + ".tmp")
         tmp.writeText(serialized)
         if (!tmp.renameTo(file)) {
-            // Keep the existing fallback for filesystems where rename-overwrite
-            // is unavailable. Only publish the new state after this succeeds.
-            file.writeText(serialized)
+            // Never fall back to truncating the existing wallet file. If the
+            // atomic replacement fails, preserve the old file and fail closed.
             tmp.delete()
+            throw java.io.IOException("Could not atomically replace the wallet file")
         }
         _wallets.value = list
     }
