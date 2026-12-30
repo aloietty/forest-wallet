@@ -9,6 +9,7 @@ import com.bitcoinwallet.core.explorer.OfflineApi
 import com.bitcoinwallet.core.script.Addresses
 import com.bitcoinwallet.core.script.Scripts
 import com.bitcoinwallet.core.util.WalletCrypto
+import com.bitcoinwallet.core.util.AppLockRateLimit
 import com.bitcoinwallet.core.wallet.ConnectionConfig
 import com.bitcoinwallet.core.wallet.Descriptors
 import com.bitcoinwallet.core.wallet.MultisigAccount
@@ -31,6 +32,22 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WalletSecurityAndElectrumTest {
+
+    @Test
+    fun `app lock rate limit applies bounded exponential backoff`() {
+        assertEquals(0L, AppLockRateLimit.lockoutDurationMs(0))
+        assertEquals(0L, AppLockRateLimit.lockoutDurationMs(4))
+        assertEquals(30_000L, AppLockRateLimit.lockoutDurationMs(5))
+        assertEquals(60_000L, AppLockRateLimit.lockoutDurationMs(6))
+        assertEquals(120_000L, AppLockRateLimit.lockoutDurationMs(7))
+        assertEquals(15 * 60_000L, AppLockRateLimit.lockoutDurationMs(20))
+    }
+
+    @Test
+    fun `app lock rate limit computes remaining time without going negative`() {
+        assertEquals(5_000L, AppLockRateLimit.remainingMs(10_000L, 15_000L))
+        assertEquals(0L, AppLockRateLimit.remainingMs(20_000L, 15_000L))
+    }
 
     // ---------------------------------------------------------------- crypto
 
