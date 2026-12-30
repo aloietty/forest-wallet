@@ -118,6 +118,32 @@ class WalletSecurityAndElectrumTest {
     }
 
     @Test
+    fun `version one wallet ciphertext and verifier remain readable`() {
+        val salt = WalletCrypto.newSaltB64()
+        val password = "legacy-password"
+        val key = legacyV1Key(password, salt)
+        val hash = java.util.Base64.getEncoder().encodeToString(key)
+
+        val iv = ByteArray(12)
+        java.security.SecureRandom().nextBytes(iv)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, iv),
+        )
+        val secret = "legacy version one wallet secret"
+        val blob = java.util.Base64.getEncoder()
+            .encodeToString(iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8)))
+
+        assertTrue(WalletCrypto.verifyPassword(password, salt, hash))
+        assertFalse(WalletCrypto.verifyPassword("wrong-password", salt, hash))
+        assertEquals(secret, WalletCrypto.decrypt(blob, password, salt))
+        assertFailsWith<Exception> { WalletCrypto.decrypt(blob, "wrong-password", salt) }
+        assertTrue(WalletCrypto.needsUpgrade(hash, blob))
+    }
+
+    @Test
     fun `v3 uses Argon2id and v1 v2 formats are marked for migration`() {
         val salt = WalletCrypto.newSaltB64()
         val hash = WalletCrypto.hashPassword("hunter2", salt)
