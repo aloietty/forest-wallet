@@ -79,6 +79,28 @@ class WalletSecurityAndElectrumTest {
     }
 
     @Test
+    fun `closed password session rejects further key use`() {
+        val salt = WalletCrypto.newSaltB64()
+        val session = WalletCrypto.newSession("session-password", salt)
+        val hash = session.hashPassword()
+        assertTrue(session.verifyPassword(hash))
+
+        session.close()
+        session.close() // close is intentionally idempotent
+        assertFailsWith<IllegalStateException> { session.hashPassword() }
+        assertFailsWith<IllegalStateException> { session.encrypt("secret") }
+    }
+
+    @Test
+    fun `unknown future crypto versions fail closed`() {
+        val salt = WalletCrypto.newSaltB64()
+        assertFalse(WalletCrypto.verifyPassword("password", salt, "v4:AAAA"))
+        assertFailsWith<IllegalArgumentException> {
+            WalletCrypto.decrypt("v4:AAAA", "password", salt)
+        }
+    }
+
+    @Test
     fun `empty secret values still follow the selected encryption mode`() {
         val salt = WalletCrypto.newSaltB64()
         val encryptedEmpty = WalletCrypto.encrypt("", "wallet-password", salt)
