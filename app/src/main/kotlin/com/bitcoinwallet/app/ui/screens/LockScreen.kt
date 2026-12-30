@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import com.bitcoinwallet.app.MainViewModel
 
 /**
@@ -40,12 +42,34 @@ fun LockScreen(vm: MainViewModel) {
     val isPin = vm.appLock.value.type == "pin"
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    var retryAfterMs by remember { mutableStateOf(vm.appLockRetryAfterMs()) }
+
+    LaunchedEffect(retryAfterMs) {
+        while (retryAfterMs > 0L) {
+            delay(1_000L)
+            retryAfterMs = vm.appLockRetryAfterMs()
+        }
+    }
 
     fun submit() {
+        if (retryAfterMs > 0L) {
+            error = true
+            value = ""
+            return
+        }
         if (!vm.unlockApp(value)) {
             error = true
             value = ""
+            retryAfterMs = vm.appLockRetryAfterMs()
         }
+    }
+
+    val errorText = if (retryAfterMs > 0L) {
+        "Too many attempts. Try again in ${(retryAfterMs + 999L) / 1_000L} seconds."
+    } else if (isPin) {
+        "Wrong PIN — try again"
+    } else {
+        "Wrong password — try again"
     }
 
     Column(
@@ -87,7 +111,7 @@ fun LockScreen(vm: MainViewModel) {
             }
             if (error) {
                 Spacer(Modifier.height(10.dp))
-                Text("Wrong PIN — try again", color = MaterialTheme.colorScheme.error)
+                Text(errorText, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(20.dp))
             val keys = listOf(
@@ -125,6 +149,13 @@ fun LockScreen(vm: MainViewModel) {
                 }
                 Spacer(Modifier.height(14.dp))
             }
+            Button(
+                onClick = { submit() },
+                enabled = value.length >= 6 && retryAfterMs == 0L,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+            ) {
+                Text("Unlock", fontWeight = FontWeight.SemiBold)
+            }
         } else {
             OutlinedTextField(
                 value = value,
@@ -138,10 +169,10 @@ fun LockScreen(vm: MainViewModel) {
             )
             if (error) {
                 Spacer(Modifier.height(6.dp))
-                Text("Wrong password — try again", color = MaterialTheme.colorScheme.error)
+                Text(errorText, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(16.dp))
-            Button(onClick = { submit() }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Button(onClick = { submit() }, enabled = retryAfterMs == 0L, modifier = Modifier.fillMaxWidth().height(50.dp)) {
                 Text("Unlock", fontWeight = FontWeight.SemiBold)
             }
         }
