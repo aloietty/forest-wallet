@@ -1761,6 +1761,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val appLock: StateFlow<AppLockUi> = _appLock.asStateFlow()
 
     /** Sets or replaces the app lock. Returns an error string or null. */
+    @Synchronized
     fun setAppLock(type: String, secret: String): String? {
         if (type != "pin" && type != "password") return "Unknown lock type"
         if (type == "pin" && !secret.all { it.isDigit() }) return "A PIN contains digits only"
@@ -1784,6 +1785,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.getLong("applock_locked_until", 0L),
     )
 
+    @Synchronized
     fun unlockApp(secret: String): Boolean {
         val now = System.currentTimeMillis()
         if (appLockRetryAfterMs() > 0L) return false
@@ -1816,6 +1818,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    @Synchronized
     fun disableAppLock(currentSecret: String?): Boolean {
         val salt = prefs.getString("applock_salt", null)
         val hash = prefs.getString("applock_hash", null)
