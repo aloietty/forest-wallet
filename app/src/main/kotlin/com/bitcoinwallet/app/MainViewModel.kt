@@ -1256,6 +1256,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!w.encrypted) return null
         val salt = w.passwordSalt ?: return "This wallet has no password"
         return try {
+            // Authenticate against the stored verifier even when the wallet has no
+            // encrypted secret fields (for example, an encrypted watch-only wallet).
+            // A missing verifier is malformed state: fail closed instead of allowing
+            // an arbitrary password to create an unlocked session.
+            val storedHash = w.passwordHash
+                ?: return "This encrypted wallet has no password verifier; refusing to unlock it"
+            if (!WalletCrypto.verifyPassword(password, salt, storedHash)) {
+                return "Wrong password"
+            }
             walletSecrets[id] = WalletSecrets(
                 mnemonic = w.encMnemonic?.let { WalletCrypto.decrypt(it, password, salt) },
                 passphrase = w.encPassphrase?.let { WalletCrypto.decrypt(it, password, salt) },
@@ -1267,6 +1276,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .toMap(),
             )
             _unlockedWallets.update { it + id }
+            // Migrate legacy (v1) rows to the domain-separated v2 scheme while the
+            // secrets are decrypted in memory. Best-effort: a persistence failure
+            // must not block this unlock; the migration can retry next time.
+            runCatching {
+                if (WalletCrypto.needsUpgrade(
+                        w.passwordHash, w.encMnemonic, w.encPassphrase, w.encAccountXprv,
+                        w.encTaprootTreePrivate, w.encInternalKeyPriv,
+                        *w.cosigners.map { it.encXprv }.toTypedArray(),
+                    )
+                ) {
+                    val sec = walletSecrets[id] ?: return@runCatching
+                    fun enc(v: String?): String? = v?.let { WalletCrypto.encrypt(it, password, salt) }
+                    repo.update(
+                        w.copy(
+                            passwordHash = WalletCrypto.hashPassword(password, salt),
+                            encMnemonic = enc(sec.mnemonic),
+                            encPassphrase = enc(sec.passphrase),
+                            encAccountXprv = enc(sec.accountXprv),
+                            encTaprootTreePrivate = enc(sec.taprootTreePrivate),
+                            encInternalKeyPriv = enc(sec.internalKeyPrivHex),
+                            cosigners = w.cosigners.mapIndexed { i, c ->
+                                sec.cosignerXprvs[i]?.let {
+                                    c.copy(encXprv = WalletCrypto.encrypt(it, password, salt))
+                                } ?: c
+                            },
+                        ),
+                    )
+                }
+            }
             null
         } catch (e: Exception) {
             "Wrong password"

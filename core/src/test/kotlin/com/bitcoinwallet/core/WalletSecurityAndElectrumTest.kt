@@ -52,6 +52,74 @@ class WalletSecurityAndElectrumTest {
         assertFailsWith<Exception> { WalletCrypto.decrypt(tampered, "hunter2", salt) }
     }
 
+    /**
+     * Regression test: a stored verifier must not be reusable as the AES key.
+     * Before the fix, the verifier and encryption key were the same PBKDF2 output.
+     */
+    @Test
+    fun `stored password verifier cannot decrypt wallet secrets`() {
+        val salt = WalletCrypto.newSaltB64()
+        val hash = WalletCrypto.hashPassword("hunter2", salt)
+        val blob = WalletCrypto.encrypt("wallet secret", "hunter2", salt)
+
+        val rawVerifier = java.util.Base64.getDecoder().decode(hash.removePrefix("v2:"))
+        val all = java.util.Base64.getDecoder().decode(blob.removePrefix("v2:"))
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.DECRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(rawVerifier, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, all.copyOfRange(0, 12)),
+        )
+        assertFailsWith<Exception> { cipher.doFinal(all.copyOfRange(12, all.size)) }
+    }
+
+    @Test
+    fun `legacy v1 wallet ciphertext and verifier remain readable`() {
+        val salt = WalletCrypto.newSaltB64()
+        val legacyKey = legacyV1Key("hunter2", salt)
+        val legacyHash = java.util.Base64.getEncoder().encodeToString(legacyKey)
+        assertTrue(WalletCrypto.verifyPassword("hunter2", salt, legacyHash))
+        assertFalse(WalletCrypto.verifyPassword("hunter3", salt, legacyHash))
+
+        val iv = ByteArray(12)
+        java.security.SecureRandom().nextBytes(iv)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(legacyKey, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, iv),
+        )
+        val secret = "legacy wallet secret"
+        val legacyBlob = java.util.Base64.getEncoder()
+            .encodeToString(iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8)))
+        assertEquals(secret, WalletCrypto.decrypt(legacyBlob, "hunter2", salt))
+        assertFailsWith<Exception> { WalletCrypto.decrypt(legacyBlob, "hunter3", salt) }
+    }
+
+    @Test
+    fun `v2 verifier and ciphertext are marked and migration detection covers cosigners`() {
+        val salt = WalletCrypto.newSaltB64()
+        val hash = WalletCrypto.hashPassword("hunter2", salt)
+        val blob = WalletCrypto.encrypt("secret", "hunter2", salt)
+        assertTrue(hash.startsWith("v2:"))
+        assertTrue(blob.startsWith("v2:"))
+        assertTrue(WalletCrypto.verifyPassword("hunter2", salt, hash))
+        assertFalse(WalletCrypto.verifyPassword("hunter3", salt, hash))
+        assertFalse(WalletCrypto.needsUpgrade(hash, blob))
+        assertTrue(WalletCrypto.needsUpgrade("legacy-hash", null))
+        assertTrue(WalletCrypto.needsUpgrade(hash, "legacy-ciphertext"))
+        assertTrue(WalletCrypto.needsUpgrade(hash, null, null, null, null, null, "legacy-cosigner"))
+        assertFalse(WalletCrypto.needsUpgrade(hash, "plain:c2VjcmV0"))
+        assertFalse(WalletCrypto.needsUpgrade(null, null))
+    }
+
+    private fun legacyV1Key(password: String, saltB64: String): ByteArray {
+        val salt = java.util.Base64.getDecoder().decode(saltB64)
+        val spec = javax.crypto.spec.PBEKeySpec(password.toCharArray(), salt, 120_000, 256)
+        return javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec).encoded
+    }
+
     // ---------------------------------------------------------------- config compat
 
     @Test
