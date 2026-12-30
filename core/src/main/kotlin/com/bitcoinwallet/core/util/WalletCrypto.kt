@@ -135,8 +135,14 @@ object WalletCrypto {
                 }
             }
             val expected = Base64.getDecoder().decode(encoded)
-            val purpose = if (scheme == Scheme.V1) Purpose.LEGACY else Purpose.VERIFY
-            MessageDigest.isEqual(key(scheme, purpose), expected)
+            try {
+                val purpose = if (scheme == Scheme.V1) Purpose.LEGACY else Purpose.VERIFY
+                MessageDigest.isEqual(key(scheme, purpose), expected)
+            } finally {
+                // The stored verifier is itself derived key material. Do not
+                // leave its decoded byte array for the garbage collector.
+                expected.fill(0)
+            }
             } catch (_: Exception) {
                 false
             }
