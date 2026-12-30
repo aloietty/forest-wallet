@@ -1566,8 +1566,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val source = materialize(w) // plaintext secrets (needs unlock when encrypted)
         val unlocked = !w.encrypted || _unlockedWallets.value.contains(id)
 
-        if (newPassword.isNullOrBlank()) {
-            // Remove the password (and decrypt the file back to plaintext).
+        if (newPassword == null) {
+            // Remove the password only when the caller explicitly requests it.
             if (w.encrypted && !unlocked) return "Unlock the wallet first"
             repo.update(
                 w.copy(
@@ -1595,12 +1595,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return null
         }
 
-        if (newPassword.length < 4) return "Password must be at least 4 characters"
-        val salt = WalletCrypto.newSaltB64()
-        val hash = WalletCrypto.hashPassword(newPassword, salt)
+        // The UI uses an empty new-password field to mean "keep the current
+        // password". Removing it is a separate, explicit null request.
+        val keepExistingPassword = newPassword.isBlank()
+        if (keepExistingPassword && w.passwordHash == null) {
+            return "Enter a new password"
+        }
+        val password = if (keepExistingPassword) currentPassword!! else newPassword
+        if (password.length < 4) return "Password must be at least 4 characters"
+        val salt = if (keepExistingPassword) {
+            w.passwordSalt ?: return "This wallet has no password salt"
+        } else {
+            WalletCrypto.newSaltB64()
+        }
+        val hash = if (keepExistingPassword) {
+            w.passwordHash ?: return "This wallet has no password verifier"
+        } else {
+            WalletCrypto.hashPassword(password, salt)
+        }
         if (encrypt) {
             if (!unlocked) return "Unlock the wallet first (enter its current password)"
-            fun enc(v: String?): String? = v?.let { WalletCrypto.encrypt(it, newPassword, salt) }
+            fun enc(v: String?): String? = v?.let { WalletCrypto.encrypt(it, password, salt) }
             repo.update(
                 w.copy(
                     passwordSalt = salt,
