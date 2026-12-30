@@ -1259,7 +1259,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // required security migration fails.
         walletSecrets.remove(id)
         _unlockedWallets.update { it - id }
-        try {
+        return try {
             // Authenticate against the stored verifier even when the wallet has no
             // encrypted secret fields (for example, an encrypted watch-only wallet).
             // A missing verifier is malformed state: fail closed instead of allowing
