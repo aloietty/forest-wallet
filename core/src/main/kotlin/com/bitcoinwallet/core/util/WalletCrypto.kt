@@ -115,7 +115,8 @@ object WalletCrypto {
             return WalletCrypto.V3_PREFIX + Base64.getEncoder().encodeToString(derived)
         }
 
-        fun verifyPassword(hash: String): Boolean = try {
+        fun verifyPassword(hash: String): Boolean {
+            return try {
             val scheme: Scheme
             val encoded: String
             when {
@@ -136,8 +137,9 @@ object WalletCrypto {
             val expected = Base64.getDecoder().decode(encoded)
             val purpose = if (scheme == Scheme.V1) Purpose.LEGACY else Purpose.VERIFY
             MessageDigest.isEqual(key(scheme, purpose), expected)
-        } catch (_: Exception) {
-            false
+            } catch (_: Exception) {
+                false
+            }
         }
 
         fun encrypt(plain: String): String {
