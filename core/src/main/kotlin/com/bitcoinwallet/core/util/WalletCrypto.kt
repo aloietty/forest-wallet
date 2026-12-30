@@ -61,8 +61,8 @@ object WalletCrypto {
      * Callers must close the session promptly.
      */
     class Session internal constructor(password: String, saltB64: String) : AutoCloseable {
-        private val passwordChars = password.toCharArray()
         private val salt = Base64.getDecoder().decode(saltB64)
+        private val passwordChars = password.toCharArray()
         private val keys = mutableMapOf<String, ByteArray>()
         private var closed = false
 
@@ -79,8 +79,8 @@ object WalletCrypto {
                             val spec = PBEKeySpec(
                                 passwordChars.copyOf(),
                                 domainSalt,
-                                LEGACY_PBKDF2_ITERATIONS,
-                                KEY_BITS,
+                                WalletCrypto.LEGACY_PBKDF2_ITERATIONS,
+                                WalletCrypto.KEY_BITS,
                             )
                             try {
                                 SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
@@ -92,14 +92,14 @@ object WalletCrypto {
                         Scheme.V3 -> {
                             val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
                                 .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-                                .withIterations(ARGON2_ITERATIONS)
-                                .withMemoryAsKB(ARGON2_MEMORY_KIB)
-                                .withParallelism(ARGON2_PARALLELISM)
+                                .withIterations(WalletCrypto.ARGON2_ITERATIONS)
+                                .withMemoryAsKB(WalletCrypto.ARGON2_MEMORY_KIB)
+                                .withParallelism(WalletCrypto.ARGON2_PARALLELISM)
                                 .withSalt(domainSalt)
                                 .build()
                             val generator = Argon2BytesGenerator()
                             generator.init(params)
-                            ByteArray(KEY_BYTES).also { output ->
+                            ByteArray(WalletCrypto.KEY_BYTES).also { output ->
                                 generator.generateBytes(passwordChars, output)
                             }
                         }
@@ -112,22 +112,22 @@ object WalletCrypto {
 
         fun hashPassword(): String {
             val derived = key(Scheme.V3, Purpose.VERIFY)
-            return V3_PREFIX + Base64.getEncoder().encodeToString(derived)
+            return WalletCrypto.V3_PREFIX + Base64.getEncoder().encodeToString(derived)
         }
 
         fun verifyPassword(hash: String): Boolean = try {
             val scheme: Scheme
             val encoded: String
             when {
-                hash.startsWith(V3_PREFIX) -> {
+                hash.startsWith(WalletCrypto.V3_PREFIX) -> {
                     scheme = Scheme.V3
-                    encoded = hash.removePrefix(V3_PREFIX)
+                    encoded = hash.removePrefix(WalletCrypto.V3_PREFIX)
                 }
-                hash.startsWith(V2_PREFIX) -> {
+                hash.startsWith(WalletCrypto.V2_PREFIX) -> {
                     scheme = Scheme.V2
-                    encoded = hash.removePrefix(V2_PREFIX)
+                    encoded = hash.removePrefix(WalletCrypto.V2_PREFIX)
                 }
-                hasUnknownVersionPrefix(hash) || hash.startsWith(PLAIN_PREFIX) -> return false
+                WalletCrypto.hasUnknownVersionPrefix(hash) || hash.startsWith(WalletCrypto.PLAIN_PREFIX) -> return false
                 else -> {
                     scheme = Scheme.V1
                     encoded = hash
@@ -142,7 +142,7 @@ object WalletCrypto {
 
         fun encrypt(plain: String): String {
             if (passwordChars.isEmpty()) {
-                return PLAIN_PREFIX + Base64.getEncoder()
+                return WalletCrypto.PLAIN_PREFIX + Base64.getEncoder()
                     .encodeToString(plain.toByteArray(Charsets.UTF_8))
             }
             val iv = ByteArray(IV_BYTES)
@@ -154,18 +154,18 @@ object WalletCrypto {
                 GCMParameterSpec(GCM_TAG_BITS, iv),
             )
             val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-            return V3_PREFIX + Base64.getEncoder().encodeToString(iv + ciphertext)
+            return WalletCrypto.V3_PREFIX + Base64.getEncoder().encodeToString(iv + ciphertext)
         }
 
         fun decrypt(blob: String): String {
-            if (blob.startsWith(PLAIN_PREFIX)) {
+            if (blob.startsWith(WalletCrypto.PLAIN_PREFIX)) {
                 if (passwordChars.isNotEmpty()) {
                     throw IllegalArgumentException(
                         "this secret is stored WITHOUT a passphrase - clear the passphrase field",
                     )
                 }
                 return String(
-                    Base64.getDecoder().decode(blob.removePrefix(PLAIN_PREFIX)),
+                    Base64.getDecoder().decode(blob.removePrefix(WalletCrypto.PLAIN_PREFIX)),
                     Charsets.UTF_8,
                 )
             }
@@ -173,15 +173,15 @@ object WalletCrypto {
             val scheme: Scheme
             val encoded: String
             when {
-                blob.startsWith(V3_PREFIX) -> {
+                blob.startsWith(WalletCrypto.V3_PREFIX) -> {
                     scheme = Scheme.V3
-                    encoded = blob.removePrefix(V3_PREFIX)
+                    encoded = blob.removePrefix(WalletCrypto.V3_PREFIX)
                 }
-                blob.startsWith(V2_PREFIX) -> {
+                blob.startsWith(WalletCrypto.V2_PREFIX) -> {
                     scheme = Scheme.V2
-                    encoded = blob.removePrefix(V2_PREFIX)
+                    encoded = blob.removePrefix(WalletCrypto.V2_PREFIX)
                 }
-                hasUnknownVersionPrefix(blob) -> throw IllegalArgumentException("unsupported encrypted data version")
+                WalletCrypto.hasUnknownVersionPrefix(blob) -> throw IllegalArgumentException("unsupported encrypted data version")
                 else -> {
                     scheme = Scheme.V1
                     encoded = blob
