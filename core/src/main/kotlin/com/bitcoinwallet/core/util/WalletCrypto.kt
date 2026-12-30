@@ -1,5 +1,7 @@
 package com.bitcoinwallet.core.util
 
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator
+import org.bouncycastle.crypto.params.Argon2Parameters
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -10,38 +12,41 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Password hashing and wallet-file encryption.
+ * Password verification and wallet-file encryption.
  *
- * - Passwords are never stored: only a PBKDF2-HMAC-SHA256 hash with a random salt.
- * - Wallet secrets (mnemonic, xprv) are encrypted with AES-256-GCM under a key
- *   derived from the wallet password.
+ * v1 (legacy): one PBKDF2 output was reused for verification and AES encryption.
+ * v2: PBKDF2-HMAC-SHA256, 120,000 iterations, with separate verification and
+ *     encryption domains. Supported for backward compatibility only.
+ * v3 (current): Argon2id (19 MiB, 2 iterations, 1 lane), again with separate
+ *     verification and encryption domains.
  *
- * ## Key-derivation schemes
- *
- * **v1 (legacy, pre-fix)** used ONE derivation for both purposes:
- * `key = PBKDF2(password, salt)`. The stored password hash was therefore
- * byte-identical to the AES key that encrypted the secrets, so anyone holding
- * the stored row (salt + hash + encrypted blob) could decrypt the secrets
- * without knowing the password. It is supported for reading only.
- *
- * **v2 (current)** domain-separates the two derivations with distinct salt
- * prefixes, so the stored verification hash is NOT the encryption key:
- * - verification: `PBKDF2(password, "wallet-crypto/verify" || salt)`
- * - encryption:   `PBKDF2(password, "wallet-crypto/enc"    || salt)`
- *
- * v2 values are marked with a `v2:` prefix; legacy v1 values are recognized
- * by its absence (`plain:` marks the explicit no-password choice).
+ * Version prefixes are stored with hashes and ciphertexts so parameters are
+ * self-describing and old wallets/backups remain readable.
  */
 object WalletCrypto {
-    private const val PBKDF2_ITERATIONS = 120_000
+    private const val LEGACY_PBKDF2_ITERATIONS = 120_000
     private const val KEY_BITS = 256
+    private const val KEY_BYTES = KEY_BITS / 8
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
+
+    private const val ARGON2_MEMORY_KIB = 19 * 1024
+    private const val ARGON2_ITERATIONS = 2
+    private const val ARGON2_PARALLELISM = 1
+
     private const val PLAIN_PREFIX = "plain:"
     private const val V2_PREFIX = "v2:"
+    private const val V3_PREFIX = "v3:"
     private const val DOMAIN_VERIFY = "wallet-crypto/verify"
     private const val DOMAIN_ENC = "wallet-crypto/enc"
+
+    private enum class Scheme { V1, V2, V3 }
+    private enum class Purpose(val domain: String?) {
+        LEGACY(null),
+        VERIFY(DOMAIN_VERIFY),
+        ENCRYPT(DOMAIN_ENC),
+    }
 
     fun newSaltB64(): String {
         val salt = ByteArray(SALT_BYTES)
@@ -49,90 +54,180 @@ object WalletCrypto {
         return Base64.getEncoder().encodeToString(salt)
     }
 
-    private fun deriveKey(password: String, saltB64: String, domain: String?): ByteArray {
-        val salt = Base64.getDecoder().decode(saltB64)
-        val domainSalt = if (domain != null) domain.toByteArray(Charsets.UTF_8) + salt else salt
-        val chars = password.toCharArray()
-        val spec = PBEKeySpec(chars, domainSalt, PBKDF2_ITERATIONS, KEY_BITS)
-        return try {
-            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-        } finally {
-            spec.clearPassword()
-            chars.fill('\u0000')
-        }
-    }
-
-    private fun deriveVerifyHash(password: String, saltB64: String): ByteArray =
-        deriveKey(password, saltB64, DOMAIN_VERIFY)
-
-    private fun deriveEncKey(password: String, saltB64: String): ByteArray =
-        deriveKey(password, saltB64, DOMAIN_ENC)
-
-    /** v1 legacy key, read-only for existing data. */
-    private fun deriveLegacyKey(password: String, saltB64: String): ByteArray =
-        deriveKey(password, saltB64, null)
-
-    /** New password hashes use a domain-separated v2 verifier. */
-    fun hashPassword(password: String, saltB64: String): String =
-        V2_PREFIX + Base64.getEncoder().encodeToString(deriveVerifyHash(password, saltB64))
-
-    /** Constant-time password verification; accepts v2 and legacy v1 hashes. */
-    fun verifyPassword(password: String, saltB64: String, hashB64: String): Boolean = try {
-        val expected = Base64.getDecoder().decode(stripV2(hashB64))
-        val actual = if (hashB64.startsWith(V2_PREFIX)) {
-            deriveVerifyHash(password, saltB64)
-        } else {
-            deriveLegacyKey(password, saltB64)
-        }
-        MessageDigest.isEqual(actual, expected)
-    } catch (e: Exception) {
-        false
-    }
-
     /**
-     * AES-256-GCM encrypt; returns base64(iv || ciphertext+tag).
-     * An EMPTY password is honored as an explicit "no encryption" choice and
-     * stores the value in plain sight, marked so decryption cannot mistake it.
+     * A short-lived password session derives each required key at most once.
+     * Wallet unlock uses one session for the verifier and every secret field,
+     * avoiding repeated Argon2 work for wallets with several private fields.
+     * Callers must close the session promptly.
      */
-    fun encrypt(plain: String, password: String, saltB64: String): String {
-        if (password.isEmpty()) {
-            return PLAIN_PREFIX + Base64.getEncoder().encodeToString(plain.toByteArray(Charsets.UTF_8))
-        }
-        val iv = ByteArray(IV_BYTES)
-        SecureRandom().nextBytes(iv)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(deriveEncKey(password, saltB64), "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
-        val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return V2_PREFIX + Base64.getEncoder().encodeToString(iv + ct)
-    }
+    class Session internal constructor(password: String, saltB64: String) : AutoCloseable {
+        private val passwordChars = password.toCharArray()
+        private val salt = Base64.getDecoder().decode(saltB64)
+        private val keys = mutableMapOf<String, ByteArray>()
+        private var closed = false
 
-    /** Decrypts [blobB64]; throws on wrong password or tampered data. */
-    fun decrypt(blobB64: String, password: String, saltB64: String): String {
-        if (blobB64.startsWith(PLAIN_PREFIX)) {
-            if (password.isNotEmpty()) {
-                throw IllegalArgumentException("this secret is stored WITHOUT a passphrase - clear the passphrase field")
+        private fun key(scheme: Scheme, purpose: Purpose): ByteArray {
+            check(!closed) { "password session is closed" }
+            val cacheKey = "${scheme.name}:${purpose.name}"
+            return keys.getOrPut(cacheKey) {
+                val domainSalt = purpose.domain?.let {
+                    it.toByteArray(Charsets.UTF_8) + salt
+                } ?: salt.copyOf()
+                try {
+                    when (scheme) {
+                        Scheme.V1, Scheme.V2 -> {
+                            val spec = PBEKeySpec(
+                                passwordChars.copyOf(),
+                                domainSalt,
+                                LEGACY_PBKDF2_ITERATIONS,
+                                KEY_BITS,
+                            )
+                            try {
+                                SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                                    .generateSecret(spec).encoded
+                            } finally {
+                                spec.clearPassword()
+                            }
+                        }
+                        Scheme.V3 -> {
+                            val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                                .withIterations(ARGON2_ITERATIONS)
+                                .withMemoryAsKB(ARGON2_MEMORY_KIB)
+                                .withParallelism(ARGON2_PARALLELISM)
+                                .withSalt(domainSalt)
+                                .build()
+                            val generator = Argon2BytesGenerator()
+                            generator.init(params)
+                            ByteArray(KEY_BYTES).also { output ->
+                                generator.generateBytes(passwordChars, output)
+                            }
+                        }
+                    }
+                } finally {
+                    domainSalt.fill(0)
+                }
             }
-            return String(Base64.getDecoder().decode(blobB64.removePrefix(PLAIN_PREFIX)), Charsets.UTF_8)
         }
-        val isV2 = blobB64.startsWith(V2_PREFIX)
-        val all = Base64.getDecoder().decode(stripV2(blobB64))
-        require(all.size > IV_BYTES) { "corrupted encrypted blob" }
-        val key = if (isV2) deriveEncKey(password, saltB64) else deriveLegacyKey(password, saltB64)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            SecretKeySpec(key, "AES"),
-            GCMParameterSpec(GCM_TAG_BITS, all.copyOfRange(0, IV_BYTES)),
-        )
-        return String(cipher.doFinal(all.copyOfRange(IV_BYTES, all.size)), Charsets.UTF_8)
+
+        fun hashPassword(): String {
+            val derived = key(Scheme.V3, Purpose.VERIFY)
+            return V3_PREFIX + Base64.getEncoder().encodeToString(derived)
+        }
+
+        fun verifyPassword(hash: String): Boolean = try {
+            val scheme: Scheme
+            val encoded: String
+            when {
+                hash.startsWith(V3_PREFIX) -> {
+                    scheme = Scheme.V3
+                    encoded = hash.removePrefix(V3_PREFIX)
+                }
+                hash.startsWith(V2_PREFIX) -> {
+                    scheme = Scheme.V2
+                    encoded = hash.removePrefix(V2_PREFIX)
+                }
+                hash.startsWith("v") || hash.startsWith(PLAIN_PREFIX) -> return false
+                else -> {
+                    scheme = Scheme.V1
+                    encoded = hash
+                }
+            }
+            val expected = Base64.getDecoder().decode(encoded)
+            val purpose = if (scheme == Scheme.V1) Purpose.LEGACY else Purpose.VERIFY
+            MessageDigest.isEqual(key(scheme, purpose), expected)
+        } catch (_: Exception) {
+            false
+        }
+
+        fun encrypt(plain: String): String {
+            if (plain.isEmpty()) {
+                return PLAIN_PREFIX + Base64.getEncoder()
+                    .encodeToString(plain.toByteArray(Charsets.UTF_8))
+            }
+            val iv = ByteArray(IV_BYTES)
+            SecureRandom().nextBytes(iv)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.ENCRYPT_MODE,
+                SecretKeySpec(key(Scheme.V3, Purpose.ENCRYPT), "AES"),
+                GCMParameterSpec(GCM_TAG_BITS, iv),
+            )
+            val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            return V3_PREFIX + Base64.getEncoder().encodeToString(iv + ciphertext)
+        }
+
+        fun decrypt(blob: String): String {
+            if (blob.startsWith(PLAIN_PREFIX)) {
+                if (passwordChars.isNotEmpty()) {
+                    throw IllegalArgumentException(
+                        "this secret is stored WITHOUT a passphrase - clear the passphrase field",
+                    )
+                }
+                return String(
+                    Base64.getDecoder().decode(blob.removePrefix(PLAIN_PREFIX)),
+                    Charsets.UTF_8,
+                )
+            }
+
+            val scheme: Scheme
+            val encoded: String
+            when {
+                blob.startsWith(V3_PREFIX) -> {
+                    scheme = Scheme.V3
+                    encoded = blob.removePrefix(V3_PREFIX)
+                }
+                blob.startsWith(V2_PREFIX) -> {
+                    scheme = Scheme.V2
+                    encoded = blob.removePrefix(V2_PREFIX)
+                }
+                blob.startsWith("v") -> throw IllegalArgumentException("unsupported encrypted data version")
+                else -> {
+                    scheme = Scheme.V1
+                    encoded = blob
+                }
+            }
+
+            val all = Base64.getDecoder().decode(encoded)
+            require(all.size > IV_BYTES) { "corrupted encrypted blob" }
+            val purpose = if (scheme == Scheme.V1) Purpose.LEGACY else Purpose.ENCRYPT
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                SecretKeySpec(key(scheme, purpose), "AES"),
+                GCMParameterSpec(GCM_TAG_BITS, all.copyOfRange(0, IV_BYTES)),
+            )
+            return String(cipher.doFinal(all.copyOfRange(IV_BYTES, all.size)), Charsets.UTF_8)
+        }
+
+        override fun close() {
+            if (closed) return
+            keys.values.forEach { it.fill(0) }
+            keys.clear()
+            passwordChars.fill('\u0000')
+            salt.fill(0)
+            closed = true
+        }
     }
 
+    fun newSession(password: String, saltB64: String): Session = Session(password, saltB64)
+
+    fun hashPassword(password: String, saltB64: String): String =
+        newSession(password, saltB64).use { it.hashPassword() }
+
+    fun verifyPassword(password: String, saltB64: String, hash: String): Boolean =
+        newSession(password, saltB64).use { it.verifyPassword(hash) }
+
+    fun encrypt(plain: String, password: String, saltB64: String): String =
+        newSession(password, saltB64).use { it.encrypt(plain) }
+
+    fun decrypt(blob: String, password: String, saltB64: String): String =
+        newSession(password, saltB64).use { it.decrypt(blob) }
+
+    /** True for v1/v2 values that should be migrated after successful unlock. */
     fun isLegacy(value: String?): Boolean =
-        value != null && !value.startsWith(V2_PREFIX) && !value.startsWith(PLAIN_PREFIX)
+        value != null && !value.startsWith(V3_PREFIX) && !value.startsWith(PLAIN_PREFIX)
 
     fun needsUpgrade(passwordHash: String?, vararg encryptedFields: String?): Boolean =
         isLegacy(passwordHash) || encryptedFields.any { isLegacy(it) }
-
-    private fun stripV2(value: String): String =
-        if (value.startsWith(V2_PREFIX)) value.removePrefix(V2_PREFIX) else value
 }
