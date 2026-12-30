@@ -1622,6 +1622,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             _unlockedWallets.update { it + id }
         } else {
+            // Switching an encrypted wallet to password-only mode requires
+            // decrypted secrets. Never clear ciphertext while the wallet is locked.
+            if (w.encrypted && !unlocked) {
+                return "Unlock the wallet first (enter its current password)"
+            }
             repo.update(
                 w.copy(
                     passwordSalt = salt,
