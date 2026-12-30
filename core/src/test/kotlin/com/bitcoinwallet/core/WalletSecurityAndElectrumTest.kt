@@ -17,6 +17,9 @@ import com.bitcoinwallet.core.wallet.SingleSigAccount
 import com.bitcoinwallet.core.wallet.ConnectionMode
 import com.bitcoinwallet.core.wallet.WalletData
 import com.bitcoinwallet.core.wallet.WalletKind
+import com.bitcoinwallet.core.wallet.WalletRepository
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -133,6 +136,36 @@ class WalletSecurityAndElectrumTest {
         assertEquals(ConnectionMode.PUBLIC_SERVER, w.connection.mode)
         assertFalse(w.encrypted)
         assertNull(w.passwordHash)
+    }
+
+    @Test
+    fun `failed wallet persistence does not publish or overwrite existing data`() {
+        val dir = Files.createTempDirectory("wallet-repository-test").toFile()
+        try {
+            val repo = WalletRepository(dir)
+            val original = WalletData(
+                id = "persist-test",
+                name = "Original",
+                network = NetworkType.MAINNET,
+                kind = WalletKind.WATCH_ONLY,
+                createdAt = 1L,
+            )
+            repo.add(original)
+            val file = File(dir, "wallets.json")
+            val before = file.readBytes()
+
+            // Block creation of the temporary file so the write fails before
+            // the repository can replace the existing wallet document.
+            assertTrue(File(dir, "wallets.json.tmp").mkdir())
+            assertFailsWith<Exception> {
+                repo.update(original.copy(name = "Uncommitted"))
+            }
+
+            assertEquals(original, repo.byId("persist-test"))
+            assertContentEquals(before, file.readBytes())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
