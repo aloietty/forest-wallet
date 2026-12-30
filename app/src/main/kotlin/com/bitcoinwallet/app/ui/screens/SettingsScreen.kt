@@ -370,7 +370,7 @@ private fun AppLockSetupDialog(
                 OutlinedTextField(
                     value = secret,
                     onValueChange = { secret = if (type == "pin") it.filter { c -> c.isDigit() } else it; error = null },
-                    label = { Text(if (type == "pin") "New PIN (4+ digits)" else "New password (4+ chars)") },
+                    label = { Text(if (type == "pin") "New PIN (6+ digits)" else "New password (8+ chars)") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = if (type == "pin") KeyboardType.NumberPassword else KeyboardType.Password,
@@ -400,7 +400,8 @@ private fun AppLockSetupDialog(
         confirmButton = {
             TextButton(onClick = {
                 error = when {
-                    secret.length < 4 -> "At least 4 characters"
+                    (type == "pin" && secret.length < 6) -> "PIN must be at least 6 digits"
+                    (type == "password" && secret.length < 8) -> "Password must be at least 8 characters"
                     secret != confirm -> "The entries do not match"
                     else -> onSet(type, secret)
                 }
