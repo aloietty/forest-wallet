@@ -1255,6 +1255,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val w = repo.byId(id) ?: return "Wallet not found"
         if (!w.encrypted) return null
         val salt = w.passwordSalt ?: return "This wallet has no password"
+        // Do not retain a previously unlocked session if a fresh unlock or
+        // required security migration fails.
+        walletSecrets.remove(id)
+        _unlockedWallets.update { it - id }
         try {
             // Authenticate against the stored verifier even when the wallet has no
             // encrypted secret fields (for example, an encrypted watch-only wallet).
