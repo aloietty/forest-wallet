@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Square scan frame: white stroked square with rounded corners, no laser. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <stroke
+        android:width="3dp"
+        android:color="#FFFFFFFF"
+        android:dashWidth="12dp"
+        android:dashGap="8dp" />
+    <corners android:radius="16dp" />
+</shape>

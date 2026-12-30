@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Forest wallet: one tree with many leaves fanned into a crown, and a
+         plain trunk — no exposed roots this time. -->
+    <group
+        android:scaleX="0.93"
+        android:scaleY="0.93"
+        android:pivotX="54"
+        android:pivotY="54">
+        <!-- the nine leaves -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M57.2,47.5 Q66.1,45 69.9,53.4 Q61,55.9 57.2,47.5 Z M57.5,45.8 Q65.7,37.8 75,44.6 Q66.7,52.6 57.5,45.8 Z M57,44.1 Q60.6,32.1 73,33.9 Q69.4,45.9 57,44.1 Z M55.7,42.9 Q52.8,30.8 64.6,26.7 Q67.5,38.9 55.7,42.9 Z M54,42.5 Q46.4,34 54,25.5 Q61.6,34 54,42.5 Z M52.3,42.9 Q40.5,38.9 43.4,26.7 Q55.2,30.8 52.3,42.9 Z M51,44.1 Q38.6,45.9 35,33.9 Q47.4,32.1 51,44.1 Z M50.5,45.8 Q41.3,52.6 33,44.6 Q42.3,37.8 50.5,45.8 Z M50.8,47.5 Q47,55.9 38.1,53.4 Q41.9,45 50.8,47.5 Z" />
+        <!-- trunk, flaring to the ground -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M51.8,52 L50.3,79 L57.7,79 L56.2,52 Z" />
+    </group>
+</vector>
