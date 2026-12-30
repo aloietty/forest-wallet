@@ -1764,7 +1764,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLock(type: String, secret: String): String? {
         if (type != "pin" && type != "password") return "Unknown lock type"
         if (type == "pin" && !secret.all { it.isDigit() }) return "A PIN contains digits only"
-        if (secret.length < 4) return "Must be at least 4 characters"
+        if (type == "pin" && secret.length < 6) return "A PIN must be at least 6 digits"
+        if (type == "password" && secret.length < 8) return "A password must be at least 8 characters"
         val salt = WalletCrypto.newSaltB64()
         val saved = prefs.edit()
             .putString("applock_type", type)
