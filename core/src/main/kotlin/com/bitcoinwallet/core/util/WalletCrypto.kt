@@ -127,7 +127,7 @@ object WalletCrypto {
                     scheme = Scheme.V2
                     encoded = hash.removePrefix(V2_PREFIX)
                 }
-                hash.startsWith("v") || hash.startsWith(PLAIN_PREFIX) -> return false
+                hasUnknownVersionPrefix(hash) || hash.startsWith(PLAIN_PREFIX) -> return false
                 else -> {
                     scheme = Scheme.V1
                     encoded = hash
@@ -181,7 +181,7 @@ object WalletCrypto {
                     scheme = Scheme.V2
                     encoded = blob.removePrefix(V2_PREFIX)
                 }
-                blob.startsWith("v") -> throw IllegalArgumentException("unsupported encrypted data version")
+                hasUnknownVersionPrefix(blob) -> throw IllegalArgumentException("unsupported encrypted data version")
                 else -> {
                     scheme = Scheme.V1
                     encoded = blob
@@ -223,6 +223,15 @@ object WalletCrypto {
 
     fun decrypt(blob: String, password: String, saltB64: String): String =
         newSession(password, saltB64).use { it.decrypt(blob) }
+
+    private fun hasUnknownVersionPrefix(value: String): Boolean {
+        val separator = value.indexOf(':')
+        return separator in 2..3 &&
+            value[0] == 'v' &&
+            value.substring(1, separator).all { it.isDigit() } &&
+            value.substring(1, separator).toIntOrNull() != 2 &&
+            value.substring(1, separator).toIntOrNull() != 3
+    }
 
     /** True for v1/v2 values that should be migrated after successful unlock. */
     fun isLegacy(value: String?): Boolean =
