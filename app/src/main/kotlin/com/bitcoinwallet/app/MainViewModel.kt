@@ -17,6 +17,7 @@ import com.bitcoinwallet.core.explorer.ExplorerApi
 import com.bitcoinwallet.core.explorer.FeeEstimates
 import com.bitcoinwallet.core.explorer.OfflineApi
 import com.bitcoinwallet.core.util.WalletCrypto
+import com.bitcoinwallet.core.util.AppLockRateLimit
 import com.bitcoinwallet.core.wallet.ConnectionConfig
 import com.bitcoinwallet.core.wallet.ConnectionMode
 import com.bitcoinwallet.core.wallet.ProtectedAction
@@ -1765,25 +1766,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (type == "pin" && !secret.all { it.isDigit() }) return "A PIN contains digits only"
         if (secret.length < 4) return "Must be at least 4 characters"
         val salt = WalletCrypto.newSaltB64()
-        prefs.edit()
+        val saved = prefs.edit()
             .putString("applock_type", type)
             .putString("applock_salt", salt)
             .putString("applock_hash", WalletCrypto.hashPassword(secret, salt))
-            .apply()
+            .remove("applock_failed_attempts")
+            .remove("applock_locked_until")
+            .commit()
+        if (!saved) return "Could not save app-lock settings"
         _appLock.value = _appLock.value.copy(type = type, locked = false)
         return null
     }
 
+    fun appLockRetryAfterMs(): Long = AppLockRateLimit.remainingMs(
+        System.currentTimeMillis(),
+        prefs.getLong("applock_locked_until", 0L),
+    )
+
     fun unlockApp(secret: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (appLockRetryAfterMs() > 0L) return false
         val salt = prefs.getString("applock_salt", null) ?: return false
         val hash = prefs.getString("applock_hash", null) ?: return false
-        if (!WalletCrypto.verifyPassword(secret, salt, hash)) return false
+        if (!WalletCrypto.verifyPassword(secret, salt, hash)) {
+            val failures = (prefs.getInt("applock_failed_attempts", 0) + 1).coerceAtMost(1000)
+            val duration = AppLockRateLimit.lockoutDurationMs(failures)
+            val editor = prefs.edit().putInt("applock_failed_attempts", failures)
+            if (duration > 0L) {
+                editor.putLong("applock_locked_until", now + duration)
+            } else {
+                editor.remove("applock_locked_until")
+            }
+            // Failed persistence must never turn a failed password into success.
+            editor.commit()
+            return false
+        }
 
         // Upgrade legacy app-lock verifiers after successful authentication.
-        // Do not unlock if the stronger verifier could not be persisted.
-        if (WalletCrypto.needsUpgrade(hash) &&
-            !prefs.edit().putString("applock_hash", WalletCrypto.hashPassword(secret, salt)).commit()
-        ) {
+        // Do not unlock if the stronger verifier or limiter reset cannot persist.
+        val editor = prefs.edit()
+        if (WalletCrypto.needsUpgrade(hash)) {
+            editor.putString("applock_hash", WalletCrypto.hashPassword(secret, salt))
+        }
+        if (!editor.remove("applock_failed_attempts").remove("applock_locked_until").commit()) {
             return false
         }
         _appLock.value = _appLock.value.copy(locked = false)
@@ -1794,13 +1819,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val salt = prefs.getString("applock_salt", null)
         val hash = prefs.getString("applock_hash", null)
         if (salt == null || hash == null || currentSecret == null ||
-            !WalletCrypto.verifyPassword(currentSecret, salt, hash)
+            appLockRetryAfterMs() > 0L || !WalletCrypto.verifyPassword(currentSecret, salt, hash)
         ) {
             return false
         }
-        prefs.edit()
-            .remove("applock_type").remove("applock_salt").remove("applock_hash")
-            .apply()
+        if (!prefs.edit()
+                .remove("applock_type").remove("applock_salt").remove("applock_hash")
+                .remove("applock_failed_attempts").remove("applock_locked_until")
+                .commit()
+        ) return false
         _appLock.value = AppLockUi(type = "none", locked = false, lockOnBackground = true)
         return true
     }
