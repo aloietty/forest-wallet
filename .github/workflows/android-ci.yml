@@ -45,7 +45,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest :studio:testDebugUnitTest
+        run: bash ./gradlew --no-daemon :core:test :app:testDebugUnitTest :studio:testDebugUnitTest
 
       - name: Build Android applications
-        run: ./gradlew --no-daemon :app:assembleDebug :studio:assembleDebug
+        run: bash ./gradlew --no-daemon :app:assembleDebug :studio:assembleDebug
