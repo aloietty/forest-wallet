@@ -1255,7 +1255,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val w = repo.byId(id) ?: return "Wallet not found"
         if (!w.encrypted) return null
         val salt = w.passwordSalt ?: return "This wallet has no password"
-        return try {
+        try {
             // Authenticate against the stored verifier even when the wallet has no
             // encrypted secret fields (for example, an encrypted watch-only wallet).
             // A missing verifier is malformed state: fail closed instead of allowing
@@ -1265,7 +1265,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (!WalletCrypto.verifyPassword(password, salt, storedHash)) {
                 return "Wrong password"
             }
-            walletSecrets[id] = WalletSecrets(
+
+            // Keep decrypted material local until any required on-disk migration
+            // has completed. A failed migration must not leave a legacy wallet
+            // unlocked while its vulnerable v1 ciphertext remains persisted.
+            val sec = WalletSecrets(
                 mnemonic = w.encMnemonic?.let { WalletCrypto.decrypt(it, password, salt) },
                 passphrase = w.encPassphrase?.let { WalletCrypto.decrypt(it, password, salt) },
                 accountXprv = w.encAccountXprv?.let { WalletCrypto.decrypt(it, password, salt) },
@@ -1275,18 +1279,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .mapIndexedNotNull { i, c -> c.encXprv?.let { i to WalletCrypto.decrypt(it, password, salt) } }
                     .toMap(),
             )
-            _unlockedWallets.update { it + id }
-            // Migrate legacy (v1) rows to the domain-separated v2 scheme while the
-            // secrets are decrypted in memory. Best-effort: a persistence failure
-            // must not block this unlock; the migration can retry next time.
-            runCatching {
-                if (WalletCrypto.needsUpgrade(
-                        w.passwordHash, w.encMnemonic, w.encPassphrase, w.encAccountXprv,
-                        w.encTaprootTreePrivate, w.encInternalKeyPriv,
-                        *w.cosigners.map { it.encXprv }.toTypedArray(),
-                    )
-                ) {
-                    val sec = walletSecrets[id] ?: return@runCatching
+
+            if (WalletCrypto.needsUpgrade(
+                    w.passwordHash, w.encMnemonic, w.encPassphrase, w.encAccountXprv,
+                    w.encTaprootTreePrivate, w.encInternalKeyPriv,
+                    *w.cosigners.map { it.encXprv }.toTypedArray(),
+                )
+            ) {
+                try {
                     fun enc(v: String?): String? = v?.let { WalletCrypto.encrypt(it, password, salt) }
                     repo.update(
                         w.copy(
@@ -1303,11 +1303,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             },
                         ),
                     )
+                } catch (migrationError: Exception) {
+                    return "The password is correct, but the wallet security upgrade could not be saved. The wallet remains locked. Check available storage and try again."
                 }
             }
+
+            walletSecrets[id] = sec
+            _unlockedWallets.update { it + id }
             null
         } catch (e: Exception) {
-            "Wrong password"
+            "Wrong password or damaged wallet data"
         }
     }
 
