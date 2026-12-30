@@ -109,6 +109,10 @@ fun LockScreen(vm: MainViewModel) {
                     )
                 }
             }
+            if (value.length > 8) {
+                Spacer(Modifier.height(6.dp))
+                Text("${value.length} digits entered", style = MaterialTheme.typography.labelSmall)
+            }
             if (error) {
                 Spacer(Modifier.height(10.dp))
                 Text(errorText, color = MaterialTheme.colorScheme.error)
@@ -136,9 +140,8 @@ fun LockScreen(vm: MainViewModel) {
                                     .clickable {
                                         when (k) {
                                             "⌫" -> { value = value.dropLast(1); error = false }
-                                            else -> if (value.length < 8) { value += k; error = false }
+                                            else -> { value += k; error = false }
                                         }
-                                        if (k != "⌫" && value.length == 8) submit()
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
