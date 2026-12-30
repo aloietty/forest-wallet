@@ -151,7 +151,7 @@ fun LockScreen(vm: MainViewModel) {
             }
             Button(
                 onClick = { submit() },
-                enabled = value.length >= 6 && retryAfterMs == 0L,
+                enabled = value.isNotEmpty() && retryAfterMs == 0L,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
             ) {
                 Text("Unlock", fontWeight = FontWeight.SemiBold)
