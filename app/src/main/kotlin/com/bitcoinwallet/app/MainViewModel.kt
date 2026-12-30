@@ -1260,83 +1260,83 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         walletSecrets.remove(id)
         _unlockedWallets.update { it - id }
         return try {
-            // Authenticate against the stored verifier even when the wallet has no
-            // encrypted secret fields (for example, an encrypted watch-only wallet).
-            // A missing verifier is malformed state: fail closed instead of allowing
-            // an arbitrary password to create an unlocked session.
-            val storedHash = w.passwordHash
-                ?: return "This encrypted wallet has no password verifier; refusing to unlock it"
-            if (!WalletCrypto.verifyPassword(password, salt, storedHash)) {
-                return "Wrong password"
-            }
-
-            // Keep decrypted material local until any required on-disk migration
-            // has completed. A failed migration must not leave a legacy wallet
-            // unlocked while its vulnerable v1 ciphertext remains persisted.
-            val sec = WalletSecrets(
-                // Prefer ciphertext, but preserve any plaintext-only legacy field
-                // so migration can encrypt it instead of silently discarding it.
-                mnemonic = w.encMnemonic?.let { WalletCrypto.decrypt(it, password, salt) } ?: w.mnemonic,
-                passphrase = w.encPassphrase?.let { WalletCrypto.decrypt(it, password, salt) } ?: w.passphrase,
-                accountXprv = w.encAccountXprv?.let { WalletCrypto.decrypt(it, password, salt) } ?: w.accountXprv,
-                taprootTreePrivate = w.encTaprootTreePrivate?.let {
-                    WalletCrypto.decrypt(it, password, salt)
-                } ?: w.taprootTreePrivate,
-                internalKeyPrivHex = w.encInternalKeyPriv?.let {
-                    WalletCrypto.decrypt(it, password, salt)
-                } ?: w.internalKeyPrivHex,
-                cosignerXprvs = w.cosigners
-                    .mapIndexedNotNull { i, c ->
-                        (c.encXprv?.let { WalletCrypto.decrypt(it, password, salt) } ?: c.xprv)
-                            ?.let { i to it }
-                    }
-                    .toMap(),
-            )
-
-            val hasPlaintextSecrets = w.mnemonic != null || w.passphrase != null ||
-                w.accountXprv != null || w.taprootTreePrivate != null ||
-                w.internalKeyPrivHex != null || w.cosigners.any { it.xprv != null }
-
-            if (hasPlaintextSecrets || WalletCrypto.needsUpgrade(
-                    w.passwordHash, w.encMnemonic, w.encPassphrase, w.encAccountXprv,
-                    w.encTaprootTreePrivate, w.encInternalKeyPriv,
-                    *w.cosigners.map { it.encXprv }.toTypedArray(),
-                )
-            ) {
-                try {
-                    fun enc(v: String?): String? = v?.let { WalletCrypto.encrypt(it, password, salt) }
-                    repo.update(
-                        w.copy(
-                            passwordHash = WalletCrypto.hashPassword(password, salt),
-                            // An encrypted wallet must not retain duplicate plaintext secrets.
-                            mnemonic = null,
-                            passphrase = null,
-                            accountXprv = null,
-                            taprootTreePrivate = null,
-                            internalKeyPrivHex = null,
-                            encMnemonic = enc(sec.mnemonic),
-                            encPassphrase = enc(sec.passphrase),
-                            encAccountXprv = enc(sec.accountXprv),
-                            encTaprootTreePrivate = enc(sec.taprootTreePrivate),
-                            encInternalKeyPriv = enc(sec.internalKeyPrivHex),
-                            cosigners = w.cosigners.mapIndexed { i, c ->
-                                c.copy(
-                                    xprv = null,
-                                    encXprv = sec.cosignerXprvs[i]?.let {
-                                        WalletCrypto.encrypt(it, password, salt)
-                                    },
-                                )
-                            },
-                        ),
-                    )
-                } catch (migrationError: Exception) {
-                    return "The password is correct, but the wallet security upgrade could not be saved. The wallet remains locked. Check available storage and try again."
+            WalletCrypto.newSession(password, salt).use { crypto ->
+                // Authenticate against the stored verifier even when the wallet has no
+                // encrypted secret fields (for example, an encrypted watch-only wallet).
+                // A missing verifier is malformed state: fail closed instead of allowing
+                // an arbitrary password to create an unlocked session.
+                val storedHash = w.passwordHash
+                    ?: return@use "This encrypted wallet has no password verifier; refusing to unlock it"
+                if (!crypto.verifyPassword(storedHash)) {
+                    return@use "Wrong password"
                 }
-            }
 
-            walletSecrets[id] = sec
-            _unlockedWallets.update { it + id }
-            null
+                // Keep decrypted material local until any required on-disk migration
+                // has completed. A failed migration must not leave a legacy wallet
+                // unlocked while its old ciphertext remains persisted.
+                val sec = WalletSecrets(
+                    // Prefer ciphertext, but preserve any plaintext-only legacy field
+                    // so migration can encrypt it instead of silently discarding it.
+                    mnemonic = w.encMnemonic?.let { crypto.decrypt(it) } ?: w.mnemonic,
+                    passphrase = w.encPassphrase?.let { crypto.decrypt(it) } ?: w.passphrase,
+                    accountXprv = w.encAccountXprv?.let { crypto.decrypt(it) } ?: w.accountXprv,
+                    taprootTreePrivate = w.encTaprootTreePrivate?.let {
+                        crypto.decrypt(it)
+                    } ?: w.taprootTreePrivate,
+                    internalKeyPrivHex = w.encInternalKeyPriv?.let {
+                        crypto.decrypt(it)
+                    } ?: w.internalKeyPrivHex,
+                    cosignerXprvs = w.cosigners
+                        .mapIndexedNotNull { i, cosigner ->
+                            (cosigner.encXprv?.let { crypto.decrypt(it) } ?: cosigner.xprv)
+                                ?.let { i to it }
+                        }
+                        .toMap(),
+                )
+
+                val hasPlaintextSecrets = w.mnemonic != null || w.passphrase != null ||
+                    w.accountXprv != null || w.taprootTreePrivate != null ||
+                    w.internalKeyPrivHex != null || w.cosigners.any { it.xprv != null }
+
+                if (hasPlaintextSecrets || WalletCrypto.needsUpgrade(
+                        w.passwordHash, w.encMnemonic, w.encPassphrase, w.encAccountXprv,
+                        w.encTaprootTreePrivate, w.encInternalKeyPriv,
+                        *w.cosigners.map { it.encXprv }.toTypedArray(),
+                    )
+                ) {
+                    try {
+                        fun enc(value: String?): String? = value?.let { crypto.encrypt(it) }
+                        repo.update(
+                            w.copy(
+                                passwordHash = crypto.hashPassword(),
+                                // An encrypted wallet must not retain duplicate plaintext secrets.
+                                mnemonic = null,
+                                passphrase = null,
+                                accountXprv = null,
+                                taprootTreePrivate = null,
+                                internalKeyPrivHex = null,
+                                encMnemonic = enc(sec.mnemonic),
+                                encPassphrase = enc(sec.passphrase),
+                                encAccountXprv = enc(sec.accountXprv),
+                                encTaprootTreePrivate = enc(sec.taprootTreePrivate),
+                                encInternalKeyPriv = enc(sec.internalKeyPrivHex),
+                                cosigners = w.cosigners.mapIndexed { i, cosigner ->
+                                    cosigner.copy(
+                                        xprv = null,
+                                        encXprv = sec.cosignerXprvs[i]?.let { crypto.encrypt(it) },
+                                    )
+                                },
+                            ),
+                        )
+                    } catch (migrationError: Exception) {
+                        return@use "The password is correct, but the wallet security upgrade could not be saved. The wallet remains locked. Check available storage and try again."
+                    }
+                }
+
+                walletSecrets[id] = sec
+                _unlockedWallets.update { it + id }
+                null
+            }
         } catch (e: Exception) {
             "Wrong password or damaged wallet data"
         }
@@ -1608,81 +1608,87 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             WalletCrypto.newSaltB64()
         }
-        val hash = if (keepExistingPassword) {
-            w.passwordHash ?: return "This wallet has no password verifier"
-        } else {
-            WalletCrypto.hashPassword(password, salt)
-        }
-        if (encrypt) {
-            if (!unlocked) return "Unlock the wallet first (enter its current password)"
-            fun enc(v: String?): String? = v?.let { WalletCrypto.encrypt(it, password, salt) }
-            repo.update(
-                w.copy(
-                    passwordSalt = salt,
-                    passwordHash = hash,
-                    protectedActions = actions.map { it.name },
-                    encrypted = true,
-                    mnemonic = null,
-                    passphrase = null,
-                    accountXprv = null,
-                    taprootTreePrivate = null,
-                    internalKeyPrivHex = null,
-                    encMnemonic = enc(source.mnemonic),
-                    encPassphrase = source.passphrase?.let { enc(it) },
-                    encAccountXprv = enc(source.accountXprv),
-                    encTaprootTreePrivate = source.taprootTreePrivate?.let { enc(it) },
-                    encInternalKeyPriv = source.internalKeyPrivHex?.let { enc(it) },
-                    cosigners = w.cosigners.mapIndexed { i, c ->
-                        c.copy(xprv = null, encXprv = enc(source.cosigners.getOrNull(i)?.xprv))
-                    },
-                ),
-            )
-            // Stay unlocked for this session.
-            walletSecrets[id] = WalletSecrets(
-                source.mnemonic,
-                source.passphrase,
-                source.accountXprv,
-                w.cosigners.mapIndexedNotNull { i, c ->
-                    source.cosigners.getOrNull(i)?.xprv?.let { i to it }
-                }.toMap(),
-                source.taprootTreePrivate,
-                source.internalKeyPrivHex,
-            )
-            _unlockedWallets.update { it + id }
-        } else {
-            // Switching an encrypted wallet to password-only mode requires
-            // decrypted secrets. Never clear ciphertext while the wallet is locked.
-            if (w.encrypted && !unlocked) {
-                return "Unlock the wallet first (enter its current password)"
+        // Re-derive the current password into the newest format even when the
+        // user keeps the same password. The session also reuses one Argon2 key
+        // across all secret fields rather than running Argon2 once per field.
+        val crypto = WalletCrypto.newSession(password, salt)
+        try {
+            val hash = crypto.hashPassword()
+            if (encrypt) {
+                if (!unlocked) return "Unlock the wallet first (enter its current password)"
+                fun enc(value: String?): String? = value?.let { crypto.encrypt(it) }
+                repo.update(
+                    w.copy(
+                        passwordSalt = salt,
+                        passwordHash = hash,
+                        protectedActions = actions.map { it.name },
+                        encrypted = true,
+                        mnemonic = null,
+                        passphrase = null,
+                        accountXprv = null,
+                        taprootTreePrivate = null,
+                        internalKeyPrivHex = null,
+                        encMnemonic = enc(source.mnemonic),
+                        encPassphrase = enc(source.passphrase),
+                        encAccountXprv = enc(source.accountXprv),
+                        encTaprootTreePrivate = enc(source.taprootTreePrivate),
+                        encInternalKeyPriv = enc(source.internalKeyPrivHex),
+                        cosigners = w.cosigners.mapIndexed { i, cosigner ->
+                            cosigner.copy(xprv = null, encXprv = enc(source.cosigners.getOrNull(i)?.xprv))
+                        },
+                    ),
+                )
+                // Stay unlocked for this session.
+                walletSecrets[id] = WalletSecrets(
+                    source.mnemonic,
+                    source.passphrase,
+                    source.accountXprv,
+                    w.cosigners.mapIndexedNotNull { i, cosigner ->
+                        source.cosigners.getOrNull(i)?.xprv?.let { i to it }
+                    }.toMap(),
+                    source.taprootTreePrivate,
+                    source.internalKeyPrivHex,
+                )
+                _unlockedWallets.update { it + id }
+            } else {
+                // Switching an encrypted wallet to password-only mode requires
+                // decrypted secrets. Never clear ciphertext while the wallet is locked.
+                if (w.encrypted && !unlocked) {
+                    return "Unlock the wallet first (enter its current password)"
+                }
+                repo.update(
+                    w.copy(
+                        passwordSalt = salt,
+                        passwordHash = hash,
+                        protectedActions = actions.map { it.name },
+                        encrypted = false,
+                        encMnemonic = null,
+                        encPassphrase = null,
+                        encAccountXprv = null,
+                        encTaprootTreePrivate = null,
+                        encInternalKeyPriv = null,
+                        // if it was encrypted before, write the plaintext back
+                        mnemonic = if (w.encrypted) source.mnemonic else w.mnemonic,
+                        passphrase = if (w.encrypted) source.passphrase else w.passphrase,
+                        accountXprv = if (w.encrypted) source.accountXprv else w.accountXprv,
+                        taprootTreePrivate = if (w.encrypted) source.taprootTreePrivate else w.taprootTreePrivate,
+                        internalKeyPrivHex = if (w.encrypted) source.internalKeyPrivHex else w.internalKeyPrivHex,
+                        cosigners = if (w.encrypted) {
+                            w.cosigners.mapIndexed { i, cosigner ->
+                                cosigner.copy(xprv = source.cosigners.getOrNull(i)?.xprv, encXprv = null)
+                            }
+                        } else {
+                            w.cosigners.map { cosigner -> cosigner.copy(encXprv = null) }
+                        },
+                    ),
+                )
+                // The wallet is no longer encrypted; discard any cached plaintext
+                // session copy so it is not retained unnecessarily in memory.
+                walletSecrets.remove(id)
+                _unlockedWallets.update { it - id }
             }
-            repo.update(
-                w.copy(
-                    passwordSalt = salt,
-                    passwordHash = hash,
-                    protectedActions = actions.map { it.name },
-                    encrypted = false,
-                    encMnemonic = null,
-                    encPassphrase = null,
-                    encAccountXprv = null,
-                    // if it was encrypted before, write the plaintext back
-                    mnemonic = if (w.encrypted) source.mnemonic else w.mnemonic,
-                    passphrase = if (w.encrypted) source.passphrase else w.passphrase,
-                    accountXprv = if (w.encrypted) source.accountXprv else w.accountXprv,
-                    taprootTreePrivate = if (w.encrypted) source.taprootTreePrivate else w.taprootTreePrivate,
-                    internalKeyPrivHex = if (w.encrypted) source.internalKeyPrivHex else w.internalKeyPrivHex,
-                    cosigners = if (w.encrypted) {
-                        w.cosigners.mapIndexed { i, c ->
-                            c.copy(xprv = source.cosigners.getOrNull(i)?.xprv, encXprv = null)
-                        }
-                    } else {
-                        w.cosigners.map { c -> c.copy(encXprv = null) }
-                    },
-                ),
-            )
-            // The wallet is no longer encrypted; discard any cached plaintext
-            // session copy so it is not retained unnecessarily in memory.
-            walletSecrets.remove(id)
-            _unlockedWallets.update { it - id }
+        } finally {
+            crypto.close()
         }
         return null
     }
