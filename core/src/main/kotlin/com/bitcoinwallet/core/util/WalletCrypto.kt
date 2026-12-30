@@ -145,13 +145,13 @@ object WalletCrypto {
                 return WalletCrypto.PLAIN_PREFIX + Base64.getEncoder()
                     .encodeToString(plain.toByteArray(Charsets.UTF_8))
             }
-            val iv = ByteArray(IV_BYTES)
+            val iv = ByteArray(WalletCrypto.IV_BYTES)
             SecureRandom().nextBytes(iv)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(
                 Cipher.ENCRYPT_MODE,
                 SecretKeySpec(key(Scheme.V3, Purpose.ENCRYPT), "AES"),
-                GCMParameterSpec(GCM_TAG_BITS, iv),
+                GCMParameterSpec(WalletCrypto.GCM_TAG_BITS, iv),
             )
             val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
             return WalletCrypto.V3_PREFIX + Base64.getEncoder().encodeToString(iv + ciphertext)
@@ -189,15 +189,15 @@ object WalletCrypto {
             }
 
             val all = Base64.getDecoder().decode(encoded)
-            require(all.size > IV_BYTES) { "corrupted encrypted blob" }
+            require(all.size > WalletCrypto.IV_BYTES) { "corrupted encrypted blob" }
             val purpose = if (scheme == Scheme.V1) Purpose.LEGACY else Purpose.ENCRYPT
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(
                 Cipher.DECRYPT_MODE,
                 SecretKeySpec(key(scheme, purpose), "AES"),
-                GCMParameterSpec(GCM_TAG_BITS, all.copyOfRange(0, IV_BYTES)),
+                GCMParameterSpec(WalletCrypto.GCM_TAG_BITS, all.copyOfRange(0, WalletCrypto.IV_BYTES)),
             )
-            return String(cipher.doFinal(all.copyOfRange(IV_BYTES, all.size)), Charsets.UTF_8)
+            return String(cipher.doFinal(all.copyOfRange(WalletCrypto.IV_BYTES, all.size)), Charsets.UTF_8)
         }
 
         override fun close() {
