@@ -1295,15 +1295,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     repo.update(
                         w.copy(
                             passwordHash = WalletCrypto.hashPassword(password, salt),
+                            // An encrypted wallet must not retain duplicate plaintext secrets.
+                            mnemonic = null,
+                            passphrase = null,
+                            accountXprv = null,
+                            taprootTreePrivate = null,
+                            internalKeyPrivHex = null,
                             encMnemonic = enc(sec.mnemonic),
                             encPassphrase = enc(sec.passphrase),
                             encAccountXprv = enc(sec.accountXprv),
                             encTaprootTreePrivate = enc(sec.taprootTreePrivate),
                             encInternalKeyPriv = enc(sec.internalKeyPrivHex),
                             cosigners = w.cosigners.mapIndexed { i, c ->
-                                sec.cosignerXprvs[i]?.let {
-                                    c.copy(encXprv = WalletCrypto.encrypt(it, password, salt))
-                                } ?: c
+                                c.copy(
+                                    xprv = null,
+                                    encXprv = sec.cosignerXprvs[i]?.let {
+                                        WalletCrypto.encrypt(it, password, salt)
+                                    },
+                                )
                             },
                         ),
                     )
