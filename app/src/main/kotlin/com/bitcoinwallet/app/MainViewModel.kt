@@ -1777,12 +1777,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun unlockApp(secret: String): Boolean {
         val salt = prefs.getString("applock_salt", null) ?: return false
         val hash = prefs.getString("applock_hash", null) ?: return false
-        return if (WalletCrypto.verifyPassword(secret, salt, hash)) {
-            _appLock.value = _appLock.value.copy(locked = false)
-            true
-        } else {
-            false
+        if (!WalletCrypto.verifyPassword(secret, salt, hash)) return false
+
+        // Upgrade legacy app-lock verifiers after successful authentication.
+        // Do not unlock if the stronger verifier could not be persisted.
+        if (WalletCrypto.needsUpgrade(hash) &&
+            !prefs.edit().putString("applock_hash", WalletCrypto.hashPassword(secret, salt)).commit()
+        ) {
+            return false
         }
+        _appLock.value = _appLock.value.copy(locked = false)
+        return true
     }
 
     fun disableAppLock(currentSecret: String?): Boolean {
