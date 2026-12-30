@@ -1679,6 +1679,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     },
                 ),
             )
+            // The wallet is no longer encrypted; discard any cached plaintext
+            // session copy so it is not retained unnecessarily in memory.
+            walletSecrets.remove(id)
+            _unlockedWallets.update { it - id }
         }
         return null
     }
