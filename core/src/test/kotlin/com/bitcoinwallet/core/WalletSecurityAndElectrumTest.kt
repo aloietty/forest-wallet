@@ -79,6 +79,18 @@ class WalletSecurityAndElectrumTest {
     }
 
     @Test
+    fun `empty secret values still follow the selected encryption mode`() {
+        val salt = WalletCrypto.newSaltB64()
+        val encryptedEmpty = WalletCrypto.encrypt("", "wallet-password", salt)
+        assertTrue(encryptedEmpty.startsWith("v3:"))
+        assertEquals("", WalletCrypto.decrypt(encryptedEmpty, "wallet-password", salt))
+
+        val explicitlyPlainEmpty = WalletCrypto.encrypt("", "", salt)
+        assertTrue(explicitlyPlainEmpty.startsWith("plain:"))
+        assertEquals("", WalletCrypto.decrypt(explicitlyPlainEmpty, "", salt))
+    }
+
+    @Test
     fun `version two wallet ciphertext and verifier remain readable`() {
         val salt = WalletCrypto.newSaltB64()
         val password = "hunter2"
