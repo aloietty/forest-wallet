@@ -1191,6 +1191,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _unlockedWallets.value = emptySet()
     }
 
+    @Synchronized
     fun deleteWallet(id: String) {
         walletSecrets.remove(id)
         _unlockedWallets.update { it - id }
@@ -1849,6 +1850,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _appLock.value = _appLock.value.copy(lockOnBackground = enabled)
     }
 
+    @Synchronized
     fun lockAppIfEnabled() {
         if (_appLock.value.enabled) {
             _appLock.value = _appLock.value.copy(locked = true)
@@ -2439,13 +2441,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _sendStates.update { it + (walletId to state.copy(busy = true, error = null)) }
         viewModelScope.launch {
             try {
-                val account = Accounts.fromWallet(wallet)
+                synchronized(this@MainViewModel) {
+                if (!canSignNow(wallet)) {
+                    throw IllegalStateException("Unlock this wallet before signing")
+                }
+                val mw = materialize(wallet)
+                val account = Accounts.fromWallet(mw)
                 val psbt = Psbt.parseText(psbtText)
                 val scan = maxOf(30, wallet.lastUsedReceive + 5, wallet.lastUsedChange + 5)
                 // Script-path (tree leaf) spending: resolve the leaf keys this
                 // device holds — from the account xprv and/or the imported
                 // private tree — and hand them to the signer.
-                val mw = materialize(wallet)
                 val hasLeafScripts = psbt.inputs.any { it.tapLeafScripts.isNotEmpty() }
                 val leafKeys = if (hasLeafScripts) {
                     TapLeafKeys.resolve(
@@ -2505,6 +2511,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         sigsHave = progress.first,
                         sigsNeed = progress.second,
                     ))
+                }
                 }
             } catch (e: Exception) {
                 _sendStates.update {
@@ -3062,7 +3069,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _psbtSign.value = state.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                val account = Accounts.fromWallet(wallet)
+                synchronized(this@MainViewModel) {
+                if (!canSignNow(wallet)) {
+                    throw IllegalStateException("Unlock this wallet before signing")
+                }
+                val account = Accounts.fromWallet(materialize(wallet))
                 val psbt = Psbt.parseText(state.psbtText)
                 val scan = maxOf(30, wallet.lastUsedReceive + 5, wallet.lastUsedChange + 5)
                 val added = PsbtSigner.sign(psbt, account, scan, sighashOverrides)
@@ -3081,6 +3092,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     signedPsbtBase64 = psbt.toBase64(),
                     decoded = TxDcd.decodePsbt(psbt, wallet.network),
                 )
+                }
             } catch (e: Exception) {
                 _psbtSign.value = _psbtSign.value.copy(busy = false, error = friendly(e))
             }
@@ -3266,7 +3278,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun signMessage(walletId: String, chain: Int, index: Int, message: String) {
         val wallet = repo.byId(walletId) ?: return
         try {
-            val account = Accounts.fromWallet(wallet)
+            synchronized(this) {
+            if (!canSignNow(wallet)) {
+                throw IllegalStateException("Unlock this wallet before signing")
+            }
+            val account = Accounts.fromWallet(materialize(wallet))
             val priv = when (account) {
                 is SingleSigAccount -> account.privateKey(chain, index)
                 is MultisigAccount -> account.privateKey(chain, index)
@@ -3278,6 +3294,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 signingAddress = account.address(chain, index),
                 signError = null,
             )
+            }
         } catch (e: Exception) {
             _message.value = _message.value.copy(signError = friendly(e))
         }
