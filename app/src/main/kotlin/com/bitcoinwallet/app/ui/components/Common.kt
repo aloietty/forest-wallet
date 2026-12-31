@@ -1,5 +1,9 @@
 package com.bitcoinwallet.app.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +22,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +39,29 @@ import com.bitcoinwallet.app.util.copyToClipboard
 import com.bitcoinwallet.core.NetworkType
 import com.bitcoinwallet.core.util.Units
 import com.bitcoinwallet.core.wallet.WalletKind
+
+/**
+ * Prevent screenshots and non-secure display capture while a secret is visible.
+ * The flag is removed as soon as the sensitive UI is hidden or leaves composition.
+ */
+@Composable
+fun SecureWindowEffect(enabled: Boolean) {
+    val context = LocalContext.current
+    val activity = remember(context) {
+        var current: Context? = context
+        while (current != null && current !is Activity) {
+            current = (current as? ContextWrapper)?.baseContext
+        }
+        current as? Activity
+    }
+    DisposableEffect(activity, enabled) {
+        val window = activity?.window
+        if (enabled) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (enabled) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+}
 
 /** Rounded section container used across screens. */
 @Composable
