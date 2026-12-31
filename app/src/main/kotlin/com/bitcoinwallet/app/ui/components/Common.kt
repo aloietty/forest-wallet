@@ -56,13 +56,14 @@ fun CopyableMono(
     modifier: Modifier = Modifier,
     label: String = "value",
     maxLines: Int = Int.MAX_VALUE,
+    sensitive: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable { copyToClipboard(context, label, text) },
+            .clickable { copyToClipboard(context, label, text, sensitive = sensitive) },
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Text(
