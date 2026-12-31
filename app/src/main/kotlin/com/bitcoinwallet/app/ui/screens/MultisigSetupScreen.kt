@@ -30,7 +30,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,26 +60,11 @@ private data class Entry(
     val deviceWords: String = "",
 )
 
-private val EntriesSaver = listSaver<List<Entry>, Any>(
-    save = { list -> list.flatMap { listOf(it.source.name, it.label, it.xpubInput, it.existingWalletId ?: "", it.deviceWords) } },
-    restore = { flat ->
-        flat.chunked(5).map {
-            Entry(
-                source = Source.valueOf(it[0] as String),
-                label = it[1] as String,
-                xpubInput = it[2] as String,
-                existingWalletId = (it[3] as String).ifBlank { null },
-                deviceWords = if (it.size > 4) it[4] as String else "",
-            )
-        }
-    },
-)
-
 @Composable
 fun MultisigSetupScreen(vm: MainViewModel, onBack: () -> Unit, onDone: (String) -> Unit) {
     val wallets by vm.wallets.collectAsState()
 
-    var entries by rememberSaveable(stateSaver = EntriesSaver) {
+    var entries by remember {
         mutableStateOf(
             listOf(
                 Entry(Source.DEVICE, deviceWords = Bip39.generate(128).joinToString(" ")),

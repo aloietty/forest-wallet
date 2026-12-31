@@ -99,7 +99,7 @@ fun RawBuilderScreen(vm: MainViewModel, onBack: () -> Unit) {
     var showUtxoPicker by remember { mutableStateOf(false) }
     var showManualInput by remember { mutableStateOf(false) }
     var showPsbtImport by remember { mutableStateOf(false) }
-    var psbtText by rememberSaveable { mutableStateOf("") }
+    var psbtText by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val rawPsbtFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
