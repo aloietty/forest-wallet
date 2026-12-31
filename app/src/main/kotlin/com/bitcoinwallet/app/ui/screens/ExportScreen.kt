@@ -44,6 +44,7 @@ import com.bitcoinwallet.app.ui.components.KeyValueRow
 import com.bitcoinwallet.app.ui.components.NetworkTag
 import com.bitcoinwallet.app.ui.components.QrCode
 import com.bitcoinwallet.app.ui.components.SectionCard
+import com.bitcoinwallet.app.ui.components.SecureWindowEffect
 import com.bitcoinwallet.app.ui.components.Tag
 import com.bitcoinwallet.app.util.copyToClipboard
 import com.bitcoinwallet.app.util.shareText
@@ -71,6 +72,7 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     var confirmReveal by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    SecureWindowEffect(enabled = revealSecret || revealPrivate)
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
