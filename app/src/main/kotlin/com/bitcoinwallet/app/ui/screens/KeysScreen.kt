@@ -58,12 +58,24 @@ fun KeysScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     val wallet = wallets.firstOrNull { it.id == walletId }
     val keysStates by vm.keysStates.collectAsState()
     val state = keysStates[walletId]
+    val unlockedWallets by vm.unlockedWallets.collectAsState()
+    val walletUnlocked = wallet?.encrypted != true || unlockedWallets.contains(walletId)
 
     var chain by rememberSaveable { mutableStateOf(0) }
     var fromIndex by rememberSaveable { mutableStateOf(0) }
     var jumpText by rememberSaveable { mutableStateOf("") }
     var revealEntry by remember { mutableStateOf<MainViewModel.KeyEntry?>(null) }
+    var revealed by remember { mutableStateOf<MainViewModel.KeyEntry?>(null) }
+    var askKeysPassword by remember { mutableStateOf(false) }
     var showXpubQr by remember { mutableStateOf(false) }
+
+    LaunchedEffect(walletId, walletUnlocked) {
+        if (!walletUnlocked) {
+            revealEntry = null
+            revealed = null
+            askKeysPassword = false
+        }
+    }
 
     LaunchedEffect(walletId, chain, fromIndex) {
         vm.loadKeys(walletId, chain, fromIndex)
@@ -246,8 +258,6 @@ fun KeysScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     }
 
     // ---------------- private key reveal dialog
-    var revealed by remember { mutableStateOf<MainViewModel.KeyEntry?>(null) }
-    var askKeysPassword by remember { mutableStateOf(false) }
     if (askKeysPassword && wallet != null) {
         com.bitcoinwallet.app.ui.components.PasswordDialog(
             title = "Password required",
