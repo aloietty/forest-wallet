@@ -216,7 +216,7 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(10.dp))
                     if (revealSecret && liveMnemonic != null) {
-                        CopyableMono(liveMnemonic, label = "mnemonic")
+                        CopyableMono(liveMnemonic, label = "mnemonic", sensitive = true)
                     } else if (wallet.encrypted && !vm.isUnlocked(wallet.id)) {
                         OutlinedButton(onClick = { askUnlockSeed = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("🔒 Unlock to reveal recovery phrase")
@@ -285,7 +285,7 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
                                     if (m.master != null) {
                                         Text("Master private key (path m)", style = MaterialTheme.typography.labelMedium)
                                         Spacer(Modifier.height(2.dp))
-                                        CopyableMono(m.master, label = "master xprv")
+                                        CopyableMono(m.master, label = "master xprv", sensitive = true)
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             "Controls EVERY wallet derived from this seed, on any script type.",
@@ -307,19 +307,19 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                         Spacer(Modifier.height(2.dp))
-                                        CopyableMono(m.account, label = "account xprv")
+                                        CopyableMono(m.account, label = "account xprv", sensitive = true)
                                         Spacer(Modifier.height(10.dp))
                                     }
                                     m.cosigners.forEach { (label, xprv) ->
                                         Text("Cosigner private key — $label", style = MaterialTheme.typography.labelMedium)
                                         Spacer(Modifier.height(2.dp))
-                                        CopyableMono(xprv, label = "cosigner xprv")
+                                        CopyableMono(xprv, label = "cosigner xprv", sensitive = true)
                                         Spacer(Modifier.height(10.dp))
                                     }
                                     if (m.descriptor != null) {
                                         Text("Descriptor with private keys", style = MaterialTheme.typography.labelMedium)
                                         Spacer(Modifier.height(2.dp))
-                                        CopyableMono(m.descriptor, label = "private descriptor")
+                                        CopyableMono(m.descriptor, label = "private descriptor", sensitive = true)
                                         Spacer(Modifier.height(4.dp))
                                         Text(
                                             "Restores this wallet WITH spending power in Sparrow, Specter and compatible wallets.",
