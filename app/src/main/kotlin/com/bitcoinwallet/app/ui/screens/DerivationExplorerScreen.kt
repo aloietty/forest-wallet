@@ -61,8 +61,8 @@ fun DerivationExplorerScreen(vm: MainViewModel, onBack: () -> Unit) {
     val state by vm.derivation.collectAsState()
     val wallets by vm.wallets.collectAsState()
 
-    var seed by rememberSaveable { mutableStateOf("") }
-    var passphrase by rememberSaveable { mutableStateOf("") }
+    var seed by androidx.compose.runtime.remember { mutableStateOf("") }
+    var passphrase by androidx.compose.runtime.remember { mutableStateOf("") }
     var network by rememberSaveable { mutableStateOf(NetworkType.TESTNET4) }
     var customPath by rememberSaveable { mutableStateOf("") }
     var showSeedPicker by rememberSaveable { mutableStateOf(false) }
