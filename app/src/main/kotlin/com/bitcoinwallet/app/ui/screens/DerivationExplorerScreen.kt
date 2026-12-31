@@ -46,6 +46,7 @@ import com.bitcoinwallet.app.ui.components.LoadingRow
 import com.bitcoinwallet.app.ui.components.NetworkPicker
 import com.bitcoinwallet.app.ui.components.PrimaryBigButton
 import com.bitcoinwallet.app.ui.components.SectionCard
+import com.bitcoinwallet.app.ui.components.SecureWindowEffect
 import com.bitcoinwallet.app.ui.components.Tag
 import com.bitcoinwallet.core.NetworkType
 import com.bitcoinwallet.core.util.Units
@@ -68,6 +69,7 @@ fun DerivationExplorerScreen(vm: MainViewModel, onBack: () -> Unit) {
     var showSeedPicker by rememberSaveable { mutableStateOf(false) }
     var expandedRow by rememberSaveable { mutableStateOf(-1) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    SecureWindowEffect(enabled = seed.isNotEmpty() || passphrase.isNotEmpty())
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
