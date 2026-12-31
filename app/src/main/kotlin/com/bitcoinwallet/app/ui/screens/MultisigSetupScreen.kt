@@ -361,7 +361,7 @@ private fun CosignerCard(
                     Text(if (showSeed) "Hide recovery phrase" else "Show recovery phrase")
                 }
                 if (showSeed) {
-                    CopyableMono(entry.deviceWords, label = "recovery phrase")
+                    CopyableMono(entry.deviceWords, label = "recovery phrase", sensitive = true)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Anyone with this phrase can sign for this cosigner. Store it separately from the other cosigners' secrets.",
