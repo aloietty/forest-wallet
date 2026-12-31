@@ -300,7 +300,7 @@ fun KeysScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
             text = {
                 Column {
                     Text("WIF (compressed)", style = MaterialTheme.typography.labelMedium)
-                    CopyableMono(text = entry.wif ?: "", label = "WIF")
+                    CopyableMono(text = entry.wif ?: "", label = "WIF", sensitive = true)
                     Spacer(Modifier.height(8.dp))
                     Text("Address", style = MaterialTheme.typography.labelMedium)
                     CopyableMono(text = entry.address, label = "address")
