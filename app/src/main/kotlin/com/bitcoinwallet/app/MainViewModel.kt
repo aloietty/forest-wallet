@@ -458,6 +458,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** True when this device can sign this wallet's key path on its own. */
+    @Synchronized
     fun keyPathSignable(walletId: String): Boolean {
         val wallet = repo.byId(walletId) ?: return false
         return runCatching {
@@ -474,6 +475,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The wallet's script-path spending options (taproot tree leaves). */
+    @Synchronized
     fun tapLeaves(walletId: String): List<TapLeafUi> {
         val wallet = repo.byId(walletId) ?: return emptyList()
         if (wallet.taprootTree.isBlank()) return emptyList()
@@ -1189,6 +1191,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun lockAllWallets() {
         walletSecrets.clear()
         _unlockedWallets.value = emptySet()
+        // WIFs are private keys, not harmless display metadata. Remove them
+        // from retained UI state whenever the app locks.
+        _keysStates.update { states ->
+            states.mapValues { (_, state) ->
+                state.copy(entries = state.entries.map { it.copy(wif = null) })
+            }
+        }
     }
 
     @Synchronized
@@ -1218,6 +1227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Wallet as stored on disk (secrets replaced by ciphertext when encrypted). */
+    @Synchronized
     fun accountFor(wallet: WalletData): Account = Accounts.fromWallet(materialize(wallet))
 
     // ================================================================ wallet security
@@ -1353,6 +1363,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun lockWallet(id: String) {
         walletSecrets.remove(id)
         _unlockedWallets.update { it - id }
+        _keysStates.update { states ->
+            val state = states[id] ?: return@update states
+            states + (id to state.copy(entries = state.entries.map { it.copy(wif = null) }))
+        }
     }
 
     fun verifyWalletPassword(id: String, password: String): Boolean {
@@ -1401,9 +1415,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The recovery phrase, if present and unlocked (null while encrypted+locked). */
+    @Synchronized
     fun mnemonicFor(wallet: WalletData): String? = materialize(wallet).mnemonic
 
     /** BIP-32 master private key (xprv at path m) when the seed phrase is on this device. */
+    @Synchronized
     fun masterXprvFor(wallet: WalletData): String? {
         val w = materialize(wallet)
         val phrase = w.mnemonic ?: return null
@@ -1414,6 +1430,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Account-level private key (SLIP-132 xprv) for single-sig wallets this device can spend. */
+    @Synchronized
     fun accountXprvFor(wallet: WalletData): String? {
         if (wallet.kind == WalletKind.MULTISIG || wallet.kind == WalletKind.WATCH_ONLY) return null
         return runCatching {
@@ -1427,6 +1444,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Local cosigner account keys of a multisig wallet: label -> xprv (m/48'/…/2'). */
+    @Synchronized
     fun localCosignerKeys(wallet: WalletData): List<Pair<String, String>> =
         materialize(wallet).cosigners
             .mapIndexedNotNull { i, c -> c.xprv?.let { (c.label.ifBlank { "Cosigner ${i + 1}" }) to it } }
@@ -1507,6 +1525,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Descriptor with private keys substituted for every key held on this device.
      * Null when this device holds no private key for the wallet.
      */
+    @Synchronized
     fun privateDescriptorFor(wallet: WalletData): String? {
         if (!canSignNow(wallet)) return null
         return runCatching {
@@ -3509,7 +3528,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _keysStates.update { it + (walletId to (it[walletId] ?: KeysUi()).copy(busy = true, error = null)) }
         viewModelScope.launch(Dispatchers.Default) {
             try {
-                val account = Accounts.fromWallet(wallet)
+                synchronized(this@MainViewModel) {
+                val currentWallet = repo.byId(walletId) ?: return@synchronized
+                val account = Accounts.fromWallet(materialize(currentWallet))
                 val entries = (from until from + count).map { i ->
                     when (account) {
                         is SingleSigAccount -> KeyEntry(
@@ -3601,6 +3622,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         entries = entries,
                         busy = false,
                     ))
+                }
                 }
             } catch (e: Exception) {
                 _keysStates.update {
