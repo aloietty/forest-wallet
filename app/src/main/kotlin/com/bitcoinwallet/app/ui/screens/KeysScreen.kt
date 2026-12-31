@@ -47,6 +47,7 @@ import com.bitcoinwallet.app.ui.components.ErrorBox
 import com.bitcoinwallet.app.ui.components.LoadingRow
 import com.bitcoinwallet.app.ui.components.QrCode
 import com.bitcoinwallet.app.ui.components.SectionCard
+import com.bitcoinwallet.app.ui.components.SecureWindowEffect
 import com.bitcoinwallet.app.ui.components.SelectableChip
 import com.bitcoinwallet.app.ui.components.Tag
 import com.bitcoinwallet.core.wallet.WalletData
@@ -75,6 +76,7 @@ fun KeysScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     var showXpubQr by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    SecureWindowEffect(enabled = revealed != null)
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
