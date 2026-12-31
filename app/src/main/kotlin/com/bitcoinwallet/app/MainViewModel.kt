@@ -63,7 +63,9 @@ import com.bitcoinwallet.core.wallet.UtxoSet
 import com.bitcoinwallet.core.wallet.WalletData
 import com.bitcoinwallet.core.wallet.WalletKind
 import com.bitcoinwallet.core.wallet.WalletRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -3671,8 +3673,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _derivation = MutableStateFlow(DerivationUi())
     val derivation: StateFlow<DerivationUi> = _derivation.asStateFlow()
+    private var derivationJob: Job? = null
 
     fun resetDerivation() {
+        derivationJob?.cancel()
+        derivationJob = null
         _derivation.value = DerivationUi()
     }
 
@@ -3685,13 +3690,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _derivation.value = DerivationUi(error = e.message ?: "Invalid recovery phrase")
             return
         }
+        derivationJob?.cancel()
         _derivation.value = DerivationUi(busy = true, network = network)
-        viewModelScope.launch {
+        derivationJob = viewModelScope.launch {
             try {
                 val rows = ScriptType.entries.map { type ->
                     scanPath(words, passphrase, network, type, null, count)
                 }
                 _derivation.value = DerivationUi(busy = false, rows = rows, network = network, scannedOnce = true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _derivation.value = DerivationUi(busy = false, error = friendly(e), network = network, scannedOnce = true)
             }
@@ -3707,14 +3715,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _derivation.value = _derivation.value.copy(error = e.message ?: "Invalid recovery phrase")
             return
         }
+        derivationJob?.cancel()
         _derivation.value = _derivation.value.copy(busy = true, error = null)
-        viewModelScope.launch {
+        derivationJob = viewModelScope.launch {
             try {
                 val row = scanPath(words, passphrase, network, null, path.trim(), count)
                 _derivation.value = _derivation.value.copy(
                     busy = false,
                     rows = listOf(row) + _derivation.value.rows.filter { it.path != row.path },
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _derivation.value = _derivation.value.copy(busy = false, error = friendly(e))
             }
@@ -3771,6 +3782,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             receivedTotal = addresses.sumOf { it.receivedSats },
             balanceTotal = addresses.sumOf { it.balanceSats },
         )
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         PathScanRow(
             title = type?.displayName ?: "Custom path",
