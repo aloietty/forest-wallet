@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bitcoinwallet.app.ui.theme.AppPalette
+import com.bitcoinwallet.app.util.clearSensitiveClipboard
 import com.bitcoinwallet.app.ui.theme.ThemeStore
 import com.bitcoinwallet.core.NetworkType
 import com.bitcoinwallet.core.crypto.Bip39
@@ -1189,6 +1190,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Locks every unlocked wallet (used when the app itself locks). */
     @Synchronized
     fun lockAllWallets() {
+        clearSensitiveClipboard(getApplication())
         walletSecrets.clear()
         _unlockedWallets.value = emptySet()
         // WIFs are private keys, not harmless display metadata. Remove them
@@ -1362,6 +1364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     @Synchronized
     fun lockWallet(id: String) {
+        clearSensitiveClipboard(getApplication())
         walletSecrets.remove(id)
         _unlockedWallets.update { it - id }
         _keysStates.update { states ->
