@@ -1208,6 +1208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _walletStates.update { it - id }
         _sendStates.update { it - id }
         _utxoStates.update { it - id }
+        _keysStates.update { it - id }
         if (_stateCache.value.containsKey(id)) {
             _stateCache.value = _stateCache.value - id
             runCatching {
