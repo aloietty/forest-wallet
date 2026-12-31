@@ -25,6 +25,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +54,8 @@ import com.bitcoinwallet.core.wallet.WalletKind
 fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     val wallets by vm.wallets.collectAsState()
     val wallet = wallets.firstOrNull { it.id == walletId } ?: return
+    val unlockedWallets by vm.unlockedWallets.collectAsState()
+    val walletUnlocked = !wallet.encrypted || unlockedWallets.contains(wallet.id)
 
     var revealSecret by rememberSaveable { mutableStateOf(false) }
     var askUnlockSeed by remember { mutableStateOf(false) }
@@ -61,6 +64,18 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     var askPrivUnlock by remember { mutableStateOf(false) }
     var askPrivPassword by remember { mutableStateOf(false) }
     var confirmReveal by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(wallet.id, walletUnlocked) {
+        if (!walletUnlocked) {
+            revealSecret = false
+            revealPrivate = false
+            confirmReveal = false
+            askUnlockSeed = false
+            askSeedPassword = false
+            askPrivUnlock = false
+            askPrivPassword = false
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -251,14 +266,16 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
                                 val priv by androidx.compose.runtime.produceState<PrivateMaterial?>(
                                     initialValue = null,
                                     key1 = wallet.id,
+                                    key2 = walletUnlocked,
                                 ) {
-                                    value = withContext(Dispatchers.Default) {
-                                        PrivateMaterial(
+                                    value = if (!walletUnlocked) null else withContext(Dispatchers.Default) {
+                                        val material = PrivateMaterial(
                                             master = vm.masterXprvFor(wallet),
                                             account = vm.accountXprvFor(wallet),
                                             cosigners = vm.localCosignerKeys(wallet),
                                             descriptor = vm.privateDescriptorFor(wallet),
                                         )
+                                        if (wallet.encrypted && !vm.isUnlocked(wallet.id)) null else material
                                     }
                                 }
                                 val m = priv
