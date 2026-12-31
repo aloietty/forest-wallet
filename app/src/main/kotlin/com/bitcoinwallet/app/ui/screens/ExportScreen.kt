@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,13 +62,13 @@ fun ExportScreen(vm: MainViewModel, walletId: String, onBack: () -> Unit) {
     val unlockedWallets by vm.unlockedWallets.collectAsState()
     val walletUnlocked = !wallet.encrypted || unlockedWallets.contains(wallet.id)
 
-    var revealSecret by rememberSaveable { mutableStateOf(false) }
+    var revealSecret by remember { mutableStateOf(false) }
     var askUnlockSeed by remember { mutableStateOf(false) }
     var askSeedPassword by remember { mutableStateOf(false) }
-    var revealPrivate by rememberSaveable { mutableStateOf(false) }
+    var revealPrivate by remember { mutableStateOf(false) }
     var askPrivUnlock by remember { mutableStateOf(false) }
     var askPrivPassword by remember { mutableStateOf(false) }
-    var confirmReveal by rememberSaveable { mutableStateOf(false) }
+    var confirmReveal by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     SecureWindowEffect(enabled = revealSecret || revealPrivate)

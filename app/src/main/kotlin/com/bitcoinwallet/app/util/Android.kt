@@ -46,8 +46,11 @@ fun copyToClipboard(context: Context, label: String, text: String, sensitive: Bo
         // A unique description label lets us identify our clip without retaining its secret text.
         val ownedLabel = "Forest Wallet sensitive item ${UUID.randomUUID()}"
         val clip = ClipData.newPlainText(ownedLabel, text)
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        // EXTRA_IS_SENSITIVE is available from Android 13 (API 33).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
         }
         clipboard.setPrimaryClip(clip)
         SensitiveClipboard.remember(ownedLabel)

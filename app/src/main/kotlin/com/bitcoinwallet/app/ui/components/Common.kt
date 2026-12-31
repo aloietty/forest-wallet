@@ -42,7 +42,7 @@ import com.bitcoinwallet.core.wallet.WalletKind
 
 /**
  * Prevent screenshots and non-secure display capture while a secret is visible.
- * The flag is removed as soon as the sensitive UI is hidden or leaves composition.
+ * A pre-existing FLAG_SECURE policy is preserved when this effect is disposed.
  */
 @Composable
 fun SecureWindowEffect(enabled: Boolean) {
@@ -56,9 +56,13 @@ fun SecureWindowEffect(enabled: Boolean) {
     }
     DisposableEffect(activity, enabled) {
         val window = activity?.window
+        val wasAlreadySecure = window != null &&
+            (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
         if (enabled) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
-            if (enabled) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (enabled && !wasAlreadySecure) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
     }
 }
