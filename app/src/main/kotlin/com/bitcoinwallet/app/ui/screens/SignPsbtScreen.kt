@@ -76,7 +76,7 @@ fun SignPsbtScreen(vm: MainViewModel, onBack: () -> Unit) {
     val wallets by vm.wallets.collectAsState()
     val context = LocalContext.current
 
-    var input by rememberSaveable { mutableStateOf("") }
+    var input by remember { mutableStateOf("") }
     val sighashChoices = remember { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
     val utxoStates by vm.utxoStates.collectAsState()
 

@@ -199,13 +199,13 @@ fun SendScreen(vm: MainViewModel, walletId: String, onDone: () -> Unit, onOpenUt
     var saveDialog by rememberSaveable { mutableStateOf(false) }
     var saveName by rememberSaveable { mutableStateOf("") }
     var showPsbtImport by rememberSaveable { mutableStateOf(false) }
-    var psbtInput by rememberSaveable { mutableStateOf("") }
+    var psbtInput by remember { mutableStateOf("") }
     var pickerFor by rememberSaveable { mutableStateOf(-1) }
     /** UTXO picker target: -2 closed, -1 = fee row, >= 0 = output row index. */
     var utxoPickerFor by rememberSaveable { mutableStateOf(-2) }
     // Spending path for taproot tree wallets: -1 = key path, >= 0 = leaf index.
     var spendLeaf by rememberSaveable { mutableStateOf(-1) }
-    var preimageText by rememberSaveable { mutableStateOf("") }
+    var preimageText by remember { mutableStateOf("") }
     val tapLeaves = remember(wallet.id, wallet.taprootTree) { vm.tapLeaves(walletId) }
     val keyPathSignable = remember(wallet.id) { vm.keyPathSignable(walletId) }
 

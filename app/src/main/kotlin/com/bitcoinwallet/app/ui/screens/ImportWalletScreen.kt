@@ -47,8 +47,8 @@ fun ImportWalletScreen(vm: MainViewModel, onBack: () -> Unit, onDone: (String) -
     var mode by rememberSaveable { mutableStateOf(0) } // 0 = seed phrase, 1 = extended key, 2 = descriptor
     var scriptType by rememberSaveable { mutableStateOf(ScriptType.P2WPKH) }
     var autoType by rememberSaveable { mutableStateOf(true) }
-    var input by rememberSaveable { mutableStateOf("") }
-    var passphrase by rememberSaveable { mutableStateOf("") }
+    var input by remember { mutableStateOf("") }
+    var passphrase by remember { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var network by rememberSaveable { mutableStateOf(vm.defaultNetwork.value) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }

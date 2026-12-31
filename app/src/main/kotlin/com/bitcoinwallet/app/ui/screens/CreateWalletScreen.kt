@@ -57,7 +57,7 @@ import com.bitcoinwallet.core.crypto.Bip39
 fun CreateWalletScreen(vm: MainViewModel, onBack: () -> Unit, onDone: (String) -> Unit) {
     var step by rememberSaveable { mutableStateOf(0) }
     androidx.activity.compose.BackHandler(enabled = step > 0) { step-- }
-    var words by rememberSaveable { mutableStateOf(Bip39.generate(128)) }
+    var words by remember { mutableStateOf(Bip39.generate(128)) }
     var wordCount by rememberSaveable { mutableStateOf(12) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
